@@ -1,6 +1,6 @@
 use std::{cell::RefCell, fs, io::{Read, Seek, Write}, path::{Path, PathBuf}, process::exit};
 use wasurena::{api::{self, obj, s, Report}, host::*, json::{self, Json}, state::Codec, real::*, types::*, value::*, vm::*};
-const USAGE: &str = "Wasurena 0.3.0, a language for authors who forget
+const USAGE: &str = "Wasurena 0.3.1, a language for authors who forget
 
   wasurena check FILE              types, effects, and which conditions are proved
   wasurena run FILE [-- ARGS]      run `main`

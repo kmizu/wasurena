@@ -52,6 +52,6 @@ The server is tested by its protocol messages, not yet inside an editor. There i
 
 ## Status
 
-Version 0.3.0 is an early release. The language will still change. It has no packages, no database access, no TLS for its server (put a proxy in front), and no parallel computation: a server reads and writes connections side by side, but the program handles one request at a time. It is interpreted: a recursive Fibonacci runs at roughly the speed of CPython or a little slower.
+Version 0.3.1 is an early release. The language will still change. It has no packages, no database access, no TLS for its server (put a proxy in front), and no parallel computation: a server reads and writes connections side by side, but the program handles one request at a time. It is interpreted: a recursive Fibonacci runs at roughly the speed of CPython or a little slower.
 
 A journal holds everything the program read, including file contents, environment variables, and requests with their headers. It is created readable by its owner only. Treat it like the data itself.

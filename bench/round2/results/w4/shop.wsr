@@ -1,0 +1,380 @@
+// Shop back office. Reads events.txt, one command per line, and prints the answers. All amounts are in cents.
+type Product = { price: Int, stock: Int }
+
+type Customer = { tier: Text, points: Int, spent: Int }
+
+// amount is the line total after the bulk price.
+type Item = { sku: Text, qty: Int, price: Int, amount: Int, returned: Int }
+
+// last_day is None for a coupon that does not expire.
+type Coupon = { percent: Int, last_day: Option<Int> }
+
+type Order = {
+  id: Text,
+  customer: Text,
+  items: List<Item>,
+  subtotal: Int,
+  net: Int,
+  shipping: Int,
+  status: Text,
+}
+
+type Shop = {
+  products: Map<Text, Product>,
+  customers: Map<Text, Customer>,
+  coupons: Map<Text, Coupon>,
+  orders: Map<Text, Order>,
+  revenue: Int,
+  day: Int,
+}
+
+const SHIPPING: Int = 500
+const FREE_SHIPPING_FROM: Int = 5000
+const BULK_QTY: Int = 10
+const BULK_PERCENT: Int = 5
+const BASIC_CANCEL_PERCENT: Int = 10
+
+fn empty_shop() -> Shop {
+  Shop {
+    products: map_of([]),
+    customers: map_of([]),
+    coupons: map_of([]),
+    orders: map_of([]),
+    revenue: 0,
+    day: 1,
+  }
+}
+
+fn tier_percent(tier: Text) -> Option<Int> {
+  match tier {
+    "basic" => Some(0)
+    "silver" => Some(5)
+    "gold" => Some(10)
+    _ => None
+  }
+}
+
+fn number(text: Text, low: Int) -> Result<Int, Text> {
+  match text.to_int() {
+    Some(n) if text.is_digits() && text.len() <= 9 && n >= low => Ok(n)
+    _ => Err("bad number {text}")
+  }
+}
+
+// Rounds half up.
+fn percent_of(amount: Int, percent: Int) -> Int {
+  (amount * percent + 50) / 100
+}
+
+fn points_for(tier: Text, amount: Int) -> Int {
+  let points = amount / 100
+  if tier == "gold" { points * 2 } else { points }
+}
+
+fn line_amount(price: Int, qty: Int) -> Int {
+  let full = price * qty
+  if qty >= BULK_QTY { full - percent_of(amount: full, percent: BULK_PERCENT) } else { full }
+}
+
+fn parse_items(shop: Shop, words: List<Text>) -> Result<List<Item>, Text> {
+  if words.is_empty() { return Err("no items") }
+  var items: List<Item> = []
+  for word in words {
+    match word.split(":") {
+      [sku, count] => {
+        let qty = number(count, 1)?
+        let p = shop.products.get(sku).ok_or("no product {sku}")?
+        if items.any(|i| i.sku == sku) { return Err("twice {sku}") }
+        items = items.push(Item { sku, qty, price: p.price, amount: line_amount(p.price, qty), returned: 0 })
+      }
+      _ => return Err("bad item {word}")
+    }
+  }
+  Ok(items)
+}
+
+fn find_order(shop: Shop, id: Text) -> Result<Order, Text> {
+  shop.orders.get(id).ok_or("no order {id}")
+}
+
+fn find_customer(shop: Shop, name: Text) -> Result<Customer, Text> {
+  shop.customers.get(name).ok_or("no customer {name}")
+}
+
+fn stock_of(shop: Shop, sku: Text) -> Int {
+  shop.products.get(sku).map(|p| p.stock).unwrap_or(0)
+}
+
+fn add_stock(shop: Shop, sku: Text, count: Int) -> Shop {
+  match shop.products.get(sku) {
+    Some(p) => Shop { ..shop, products: shop.products.insert(sku, Product { ..p, stock: p.stock + count }) }
+    None => shop
+  }
+}
+
+fn product(shop: Shop, sku: Text, price: Text, stock: Text) -> Result<(Shop, Text), Text> {
+  let amount = number(price, 1)?
+  let count = number(stock, 0)?
+  let p = Product { price: amount, stock: stock_of(shop, sku) + count }
+  Ok(
+    (Shop { ..shop, products: shop.products.insert(sku, p) }, "{sku} costs {amount}, stock {p.stock}"),
+  )
+}
+
+fn customer(shop: Shop, name: Text, tier: Text) -> Result<(Shop, Text), Text> {
+  if tier_percent(tier).is_none() { return Err("no tier {tier}") }
+  let c = match shop.customers.get(name) {
+    Some(old) => Customer { ..old, tier }
+    None => Customer { tier, points: 0, spent: 0 }
+  }
+  Ok((Shop { ..shop, customers: shop.customers.insert(name, c) }, "{name} is {tier}"))
+}
+
+fn coupon(shop: Shop, code: Text, percent: Text, last: Option<Text>) -> Result<(Shop, Text), Text> {
+  let value = number(percent, 1)?
+  if value > 50 { return Err("too much {value}") }
+  let last_day = match last {
+    Some(text) => Some(number(text, 1)?)
+    None => None
+  }
+  let answer = match last_day {
+    Some(d) => "coupon {code} {value}% until day {d}"
+    None => "coupon {code} {value}%"
+  }
+  let c = Coupon { percent: value, last_day }
+  Ok((Shop { ..shop, coupons: shop.coupons.insert(code, c) }, answer))
+}
+
+fn set_day(shop: Shop, text: Text) -> Result<(Shop, Text), Text> {
+  let day = number(text, 1)?
+  if day < shop.day { return Err("day cannot go back") }
+  Ok((Shop { ..shop, day }, "day {day}"))
+}
+
+// Returns the subtotal (the sum of the bulk-priced lines) and the net price after the tier discount and the coupon.
+fn price_items(shop: Shop, c: Customer, code: Text, items: List<Item>) -> Result<(Int, Int), Text> {
+  let subtotal = items.map(|i| i.amount).sum()
+  var net = subtotal - percent_of(amount: subtotal, percent: tier_percent(c.tier).unwrap_or(0))
+  if code != "-" {
+    let coupon = shop.coupons.get(code).ok_or("no coupon {code}")?
+    if coupon.last_day.map(|d| shop.day > d).unwrap_or(false) { return Err("coupon {code} expired") }
+    net = net - percent_of(amount: net, percent: coupon.percent)
+  }
+  Ok((subtotal, net))
+}
+
+fn quote(shop: Shop, name: Text, code: Text, words: List<Text>) -> Result<Text, Text> {
+  let items = parse_items(shop, words)?
+  let c = find_customer(shop, name)?
+  let (_, net) = price_items(shop, c, code, items)?
+  let shipping = if net >= FREE_SHIPPING_FROM { 0 } else { SHIPPING }
+  let short = items.filter(|i| i.qty > stock_of(shop, i.sku)).map(|i| i.sku)
+  let note = if short.is_empty() { "" } else { ", short of {short.join(" ")}" }
+  Ok("quote {net} + {shipping}{note}")
+}
+
+fn order(
+  shop: Shop,
+  id: Text,
+  name: Text,
+  code: Text,
+  words: List<Text>,
+) -> Result<(Shop, Text), Text> {
+  if shop.orders.has(id) { return Err("order {id} exists") }
+  let c = find_customer(shop, name)?
+  let items = parse_items(shop, words)?
+  for i in items {
+    if i.qty > stock_of(shop, i.sku) { return Err("short of {i.sku}") }
+  }
+  let (subtotal, net) = price_items(shop, c, code, items)?
+  let shipping = if net >= FREE_SHIPPING_FROM || c.tier == "gold" { 0 } else { SHIPPING }
+  var next = shop
+  for i in items {
+    next = add_stock(next, i.sku, 0 - i.qty)
+  }
+  let o = Order { id, customer: name, items, subtotal, net, shipping, status: "open" }
+  Ok((Shop { ..next, orders: shop.orders.insert(id, o) }, "order {id} {net} + {shipping}"))
+}
+
+fn pay(shop: Shop, id: Text, amount: Text) -> Result<(Shop, Text), Text> {
+  let o = find_order(shop, id)?
+  let paid = number(amount, 1)?
+  if o.status != "open" { return Err("order {id} is {o.status}") }
+  if paid != o.net + o.shipping {
+    return Err("wrong amount, expected {o.net + o.shipping}")
+  }
+  let old = find_customer(shop, o.customer)?
+  let c = Customer { ..old, points: old.points + points_for(old.tier, o.net), spent: old.spent + o.net }
+  let next = Shop {
+    ..shop,
+    customers: shop.customers.insert(o.customer, c),
+    orders: shop.orders.insert(id, Order { ..o, status: "paid" }),
+    revenue: shop.revenue + paid,
+  }
+  Ok((next, "paid {id}, {o.customer} has {c.points} points"))
+}
+
+fn ship(shop: Shop, id: Text) -> Result<(Shop, Text), Text> {
+  let o = find_order(shop, id)?
+  if o.status != "paid" { return Err("order {id} is {o.status}") }
+  Ok(
+    (
+      Shop { ..shop, orders: shop.orders.insert(id, Order { ..o, status: "shipped" }) },
+      "shipped {id}",
+    ),
+  )
+}
+
+fn cancel(shop: Shop, id: Text) -> Result<(Shop, Text), Text> {
+  let o = find_order(shop, id)?
+  if o.status != "open" && o.status != "paid" {
+    return Err("order {id} is {o.status}")
+  }
+  var next = shop
+  var refund = 0
+  if o.status == "paid" {
+    let c = find_customer(shop, o.customer)?
+    // Basic customers keep a fee of the net price; it stays in the revenue and in what they spent.
+    let fee = if c.tier == "basic" { percent_of(amount: o.net, percent: BASIC_CANCEL_PERCENT) } else { 0 }
+    refund = o.net + o.shipping - fee
+    let left = Customer { ..c, points: max(0, c.points - points_for(c.tier, o.net)), spent: c.spent - (o.net - fee) }
+    next = Shop {
+      ..next,
+      customers: next.customers.insert(o.customer, left),
+      revenue: next.revenue - refund,
+    }
+  }
+  for i in o.items {
+    next = add_stock(next, i.sku, i.qty)
+  }
+  Ok(
+    (
+      Shop { ..next, orders: next.orders.insert(id, Order { ..o, status: "cancelled" }) },
+      "cancelled {id}, refund {refund}",
+    ),
+  )
+}
+
+// A return refunds the share of the net price that the units had in the subtotal, rounded down. Shipping is kept.
+fn give_back(shop: Shop, id: Text, sku: Text, qty: Text) -> Result<(Shop, Text), Text> {
+  let o = find_order(shop, id)?
+  let count = number(qty, 1)?
+  if o.status != "shipped" { return Err("order {id} is {o.status}") }
+  let item = o.items.find(|i| i.sku == sku).ok_or("no {sku} in order {id}")?
+  if item.returned + count > item.qty {
+    return Err("only {item.qty - item.returned} left")
+  }
+  let refund = if o.subtotal == 0 { 0 } else { o.net * (item.amount * count) / (o.subtotal * item.qty) }
+  let items = o.items.map(|i| if i.sku == sku { Item { ..i, returned: i.returned + count } } else { i })
+  let c = find_customer(shop, o.customer)?
+  let left = Customer { ..c, points: max(0, c.points - points_for(c.tier, refund)), spent: c.spent - refund }
+  let next = Shop {
+    ..add_stock(shop, sku, count),
+    customers: shop.customers.insert(o.customer, left),
+    orders: shop.orders.insert(id, Order { ..o, items }),
+    revenue: shop.revenue - refund,
+  }
+  Ok((next, "returned {count} {sku}, refund {refund}"))
+}
+
+fn report(shop: Shop) -> Text {
+  let orders = shop.orders.values()
+  var lines = ["revenue {shop.revenue}"]
+  for (sku, p) in shop.products.entries() {
+    let holding = orders.filter(|o| o.status == "open" || o.status == "paid").flat_map(|o| o.items)
+    let held = holding.filter(|i| i.sku == sku).map(|i| i.qty).sum()
+    lines = lines.push("{sku} {p.stock} in stock, {held} held")
+  }
+  for (name, c) in shop.customers.entries().sort_by(|(name, c)| (-c.spent, name)) {
+    lines = lines.push("{name} {c.tier} spent {c.spent}, {c.points} points")
+  }
+  let waiting = orders.filter(|o| o.status == "open").map(|o| o.id)
+  lines = lines.push(if waiting.is_empty() { "unpaid none" } else { "unpaid {waiting.join(" ")}" })
+  lines.join("\n")
+}
+
+fn run(shop: Shop, line: Text) -> Result<(Shop, Text), Text> {
+  match line.split(" ") {
+    ["product", sku, price, stock] => product(shop, sku, price, stock)
+    ["customer", name, tier] => customer(shop, name, tier)
+    ["coupon", code, percent] => coupon(shop, code, percent, None)
+    ["coupon", code, percent, last] => coupon(shop, code, percent, Some(last))
+    ["day", day] => set_day(shop, day)
+    ["quote", name, code, ..words] => Ok((shop, quote(shop, name, code, words)?))
+    ["order", id, name, code, ..words] => order(shop, id, name, code, words)
+    ["pay", id, amount] => pay(shop, id, amount)
+    ["ship", id] => ship(shop, id)
+    ["cancel", id] => cancel(shop, id)
+    ["return", id, sku, qty] => give_back(shop, id, sku, qty)
+    ["report"] => Ok((shop, report(shop)))
+    _ => Err("bad command")
+  }
+}
+
+fn answers(text: Text) -> List<Text> {
+  var shop = empty_shop()
+  var out: List<Text> = []
+  for (n, line) in text.lines().enumerate() {
+    if line == "" { continue }
+    match run(shop, line) {
+      Ok((next, answer)) => {
+        shop = next
+        out = out.push(answer)
+      }
+      Err(e) => {
+        out = out.push("line {n + 1} refused: {e}")
+      }
+    }
+  }
+  out
+}
+
+fn main() -> Result<Unit, Text> uses fs.read, console {
+  for answer in answers(fs.read("events.txt")?) {
+    console.print(answer)
+  }
+  Ok(())
+}
+
+fn after_setup(text: Text) -> List<Text> {
+  let setup = "product tea 1200 20\nproduct cup 350 5\ncustomer ann gold\ncustomer bob basic\ncoupon SPRING 20\n"
+  answers("{setup}{text}").slice(5, 1000)
+}
+
+test "order and pay" {
+  assert after_setup("order o1 bob - tea:2 cup:1\npay o1 3250") == ["order o1 2750 + 500", "paid o1, bob has 27 points"]
+}
+
+test "discounts" {
+  assert after_setup("order o1 ann SPRING tea:5") == ["order o1 4320 + 0"]
+}
+
+test "return" {
+  let out = after_setup("order o1 bob SPRING tea:2 cup:1\npay o1 2700\nship o1\nreturn o1 tea 1")
+  assert out[3] == "returned 1 tea, refund 960"
+}
+
+test "bulk price" {
+  assert after_setup("order o1 ann - tea:10") == ["order o1 10260 + 0"]
+}
+
+test "coupon expiry" {
+  let out = after_setup("coupon OLD 10 2\nday 3\nquote bob OLD tea:1\nday 2")
+  assert out[1] == "day 3"
+  assert out[2] == "line 8 refused: coupon OLD expired"
+  assert out[3] == "line 9 refused: day cannot go back"
+}
+
+test "basic cancel fee" {
+  let out = after_setup("order o1 bob - tea:2\npay o1 2900\ncancel o1\nreport")
+  assert out[2] == "cancelled o1, refund 2660"
+  assert out[3] == "revenue 240\ncup 5 in stock, 0 held\ntea 20 in stock, 0 held\nbob basic spent 240, 0 points\nann gold spent 0, 0 points\nunpaid none"
+}
+
+test "report" {
+  let out = after_setup("order o1 bob - cup:2\nreport")
+  assert out == [
+    "order o1 700 + 500",
+    "revenue 0\ncup 3 in stock, 2 held\ntea 20 in stock, 0 held\nann gold spent 0, 0 points\nbob basic spent 0, 0 points\nunpaid o1",
+  ]
+}
