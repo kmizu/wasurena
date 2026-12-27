@@ -1,0 +1,202 @@
+// The Wasurena prelude. `extern` functions are implemented in Rust (see builtins.rs).
+// `ensures` clauses here are facts that the prover may rely on. tests/prelude.rs checks them by generated inputs.
+
+type Option<T> = Some(value: T) | None
+type Result<T, E> = Ok(value: T) | Err(error: E)
+type Json = JsonNull | JsonBool(value: Bool) | JsonInt(value: Int) | JsonFloat(value: Float) | JsonText(value: Text) | JsonList(items: List<Json>) | JsonObject(fields: Map<Text, Json>)
+type Response = { status: Int, body: Text }
+type World = { files: Map<Text, Text>, env: Map<Text, Text>, args: List<Text>, stdin: List<Text>, http: Map<Text, Text>, now: Int, seed: Int, requests: List<Request> }
+type Request = { method: Text, path: Text, query: Map<Text, Text>, headers: Map<Text, Text>, body: Text }
+type Reply = { status: Int, headers: Map<Text, Text>, body: Text }
+
+fn empty_world() -> World {
+  World { files: map_of([]), env: map_of([]), args: [], stdin: [], http: map_of([]), now: 0, seed: 1, requests: [] }
+}
+
+extern fn panic<T>(message: Text) -> T
+extern fn compare<T>(a: T, b: T) -> Int ensures -1 <= result && result <= 1
+fn min(a: Int, b: Int) -> Int ensures result <= a && result <= b && (result == a || result == b) { if a <= b { a } else { b } }
+fn max(a: Int, b: Int) -> Int ensures result >= a && result >= b && (result == a || result == b) { if a >= b { a } else { b } }
+fn abs(n: Int) -> Int ensures result >= 0 && (result == n || result == -n) { if n < 0 { -n } else { n } }
+
+extern fn Int.to_float(n: Int) -> Float
+extern fn Int.to_text(n: Int) -> Text
+extern fn Float.to_int(x: Float) -> Int
+extern fn Float.floor(x: Float) -> Float
+extern fn Float.round(x: Float) -> Float
+extern fn Float.sqrt(x: Float) -> Float
+extern fn Float.to_text(x: Float, digits: Int) -> Text requires 0 <= digits && digits <= 17
+
+extern fn Text.len(s: Text) -> Int ensures result >= 0
+extern fn Text.is_empty(s: Text) -> Bool ensures result == (s.len() == 0)
+extern fn Text.to_int(s: Text) -> Option<Int>
+extern fn Text.to_float(s: Text) -> Option<Float>
+extern fn Text.trim(s: Text) -> Text ensures result.len() <= s.len()
+extern fn Text.split(s: Text, separator: Text) -> List<Text> ensures result.len() >= 1
+extern fn Text.lines(s: Text) -> List<Text>
+extern fn Text.chars(s: Text) -> List<Text> ensures result.len() == s.len()
+extern fn Text.contains(s: Text, part: Text) -> Bool
+extern fn Text.starts_with(s: Text, prefix: Text) -> Bool
+extern fn Text.ends_with(s: Text, suffix: Text) -> Bool
+extern fn Text.replace(s: Text, from: Text, to: Text) -> Text
+extern fn Text.slice(s: Text, start: Int, end: Int) -> Text ensures result.len() <= s.len()
+extern fn Text.find(s: Text, part: Text) -> Option<Int>
+extern fn Text.upper(s: Text) -> Text
+extern fn Text.lower(s: Text) -> Text
+extern fn Text.repeat(s: Text, times: Int) -> Text requires times >= 0
+extern fn Text.code(s: Text) -> Option<Int>
+extern fn Text.is_digits(s: Text) -> Bool
+extern fn Text.is_letters(s: Text) -> Bool
+extern fn Text.pad_start(s: Text, width: Int, fill: Text) -> Text ensures result.len() >= s.len()
+
+extern fn List.len<T>(xs: List<T>) -> Int ensures result >= 0
+extern fn List.is_empty<T>(xs: List<T>) -> Bool ensures result == (xs.len() == 0)
+extern fn List.get<T>(xs: List<T>, index: Int) -> Option<T>
+extern fn List.push<T>(xs: List<T>, item: T) -> List<T> ensures result.len() == xs.len() + 1
+extern fn List.concat<T>(xs: List<T>, other: List<T>) -> List<T> ensures result.len() == xs.len() + other.len()
+extern fn List.slice<T>(xs: List<T>, start: Int, end: Int) -> List<T> ensures result.len() <= xs.len()
+extern fn List.reverse<T>(xs: List<T>) -> List<T> ensures result.len() == xs.len()
+extern fn List.contains<T>(xs: List<T>, item: T) -> Bool
+extern fn List.join(xs: List<Text>, separator: Text) -> Text
+extern fn List.sort<T>(xs: List<T>) -> List<T> ensures result.len() == xs.len()
+extern fn List.sum(xs: List<Int>) -> Int
+fn List.first<T>(xs: List<T>) -> Option<T> { xs.get(0) }
+fn List.last<T>(xs: List<T>) -> Option<T> { xs.get(xs.len() - 1) }
+fn List.map<T, U>(xs: List<T>, f: fn(T) -> U) -> List<U> ensures result.len() == xs.len() {
+  var out: List<U> = []
+  for x in xs { out = out.push(f(x)) }
+  out
+}
+fn List.filter<T>(xs: List<T>, keep: fn(T) -> Bool) -> List<T> ensures result.len() <= xs.len() {
+  var out: List<T> = []
+  for x in xs { if keep(x) { out = out.push(x) } }
+  out
+}
+fn List.fold<T, A>(xs: List<T>, start: A, f: fn(A, T) -> A) -> A {
+  var acc = start
+  for x in xs { acc = f(acc, x) }
+  acc
+}
+fn List.flat_map<T, U>(xs: List<T>, f: fn(T) -> List<U>) -> List<U> {
+  var out: List<U> = []
+  for x in xs { out = out.concat(f(x)) }
+  out
+}
+fn List.any<T>(xs: List<T>, f: fn(T) -> Bool) -> Bool {
+  for x in xs { if f(x) { return true } }
+  false
+}
+fn List.all<T>(xs: List<T>, f: fn(T) -> Bool) -> Bool {
+  for x in xs { if !f(x) { return false } }
+  true
+}
+fn List.find<T>(xs: List<T>, f: fn(T) -> Bool) -> Option<T> {
+  for x in xs { if f(x) { return Some(x) } }
+  None
+}
+fn List.sort_by<T, K>(xs: List<T>, key: fn(T) -> K) -> List<T> ensures result.len() == xs.len() {
+  var keyed: List<(K, Int)> = []
+  var i = 0
+  for x in xs {
+    keyed = keyed.push((key(x), i))
+    i += 1
+  }
+  keyed.sort().map(|p| {
+    let (_, at) = p
+    xs[at]
+  })
+}
+fn List.enumerate<T>(xs: List<T>) -> List<(Int, T)> ensures result.len() == xs.len() {
+  var out: List<(Int, T)> = []
+  for x in xs { out = out.push((out.len(), x)) }
+  out
+}
+fn List.zip<T, U>(xs: List<T>, other: List<U>) -> List<(T, U)> ensures result.len() <= xs.len() && result.len() <= other.len() {
+  var out: List<(T, U)> = []
+  for i in 0..min(xs.len(), other.len()) { out = out.push((xs[i], other[i])) }
+  out
+}
+
+extern fn map_of<K, V>(entries: List<(K, V)>) -> Map<K, V>
+extern fn Map.len<K, V>(m: Map<K, V>) -> Int ensures result >= 0
+extern fn Map.get<K, V>(m: Map<K, V>, key: K) -> Option<V>
+fn Map.get_or<K, V>(m: Map<K, V>, key: K, default: V) -> V { m.get(key).unwrap_or(default) }
+extern fn Map.has<K, V>(m: Map<K, V>, key: K) -> Bool
+extern fn Map.insert<K, V>(m: Map<K, V>, key: K, value: V) -> Map<K, V>
+extern fn Map.remove<K, V>(m: Map<K, V>, key: K) -> Map<K, V>
+extern fn Map.keys<K, V>(m: Map<K, V>) -> List<K>
+extern fn Map.values<K, V>(m: Map<K, V>) -> List<V>
+extern fn Map.entries<K, V>(m: Map<K, V>) -> List<(K, V)>
+
+fn Option.map<T, U>(o: Option<T>, f: fn(T) -> U) -> Option<U> { match o { Some(v) => Some(f(v)), None => None } }
+fn Option.and_then<T, U>(o: Option<T>, f: fn(T) -> Option<U>) -> Option<U> { match o { Some(v) => f(v), None => None } }
+fn Option.unwrap_or<T>(o: Option<T>, default: T) -> T { match o { Some(v) => v, None => default } }
+fn Option.ok_or<T, E>(o: Option<T>, error: E) -> Result<T, E> { match o { Some(v) => Ok(v), None => Err(error) } }
+fn Option.is_some<T>(o: Option<T>) -> Bool { match o { Some(_) => true, None => false } }
+fn Option.is_none<T>(o: Option<T>) -> Bool { match o { Some(_) => false, None => true } }
+fn Result.map<T, E, U>(r: Result<T, E>, f: fn(T) -> U) -> Result<U, E> { match r { Ok(v) => Ok(f(v)), Err(e) => Err(e) } }
+fn Result.map_err<T, E, F>(r: Result<T, E>, f: fn(E) -> F) -> Result<T, F> { match r { Ok(v) => Ok(v), Err(e) => Err(f(e)) } }
+fn Result.and_then<T, E, U>(r: Result<T, E>, f: fn(T) -> Result<U, E>) -> Result<U, E> { match r { Ok(v) => f(v), Err(e) => Err(e) } }
+fn Result.unwrap_or<T, E>(r: Result<T, E>, default: T) -> T { match r { Ok(v) => v, Err(_) => default } }
+fn Result.ok<T, E>(r: Result<T, E>) -> Option<T> { match r { Ok(v) => Some(v), Err(_) => None } }
+fn Result.is_ok<T, E>(r: Result<T, E>) -> Bool { match r { Ok(_) => true, Err(_) => false } }
+fn Result.is_err<T, E>(r: Result<T, E>) -> Bool { match r { Ok(_) => false, Err(_) => true } }
+
+extern fn json.parse(text: Text) -> Result<Json, Text>
+extern fn json.format(value: Json) -> Text
+
+extern fn console.print(line: Text) -> Unit uses console
+extern fn console.read_line() -> Option<Text> uses console
+extern fn fs.read(path: Text) -> Result<Text, Text> uses fs.read
+extern fn fs.list(dir: Text) -> Result<List<Text>, Text> uses fs.read
+extern fn fs.exists(path: Text) -> Bool uses fs.read
+extern fn fs.write(path: Text, text: Text) -> Result<Unit, Text> uses fs.write
+extern fn fs.append(path: Text, text: Text) -> Result<Unit, Text> uses fs.write
+extern fn fs.remove(path: Text) -> Result<Unit, Text> uses fs.write
+extern fn net.get(url: Text) -> Result<Response, Text> uses net
+extern fn net.post(url: Text, body: Text) -> Result<Response, Text> uses net
+extern fn clock.now() -> Int uses clock
+extern fn clock.sleep(ms: Int) -> Unit uses clock requires ms >= 0
+extern fn random.int(low: Int, high: Int) -> Int uses random requires low <= high ensures low <= result && result <= high
+extern fn env.get(name: Text) -> Option<Text> uses env
+extern fn env.args() -> List<Text> uses env
+extern fn sim.printed() -> List<Text> uses sim
+extern fn sim.replies() -> List<Reply> uses sim
+extern fn serve.next() -> Option<Request> uses serve
+extern fn serve.reply(reply: Reply) -> Unit uses serve requires 200 <= reply.status && reply.status <= 599
+// Runs a service. Values never alias, so when `handle` stops on an error, `state` is still what it was before the request.
+fn serve.run<S>(start: S, handle: fn(S, Request) -> (S, Reply)) -> S uses serve {
+  var state = serve.begin(start)
+  while true {
+    serve.keep(state)
+    match serve.next() {
+      Some(r) => {
+        let before = state
+        match serve.attempt(|| {
+          let (after, reply) = handle(before, r)
+          (after, serve.checked(reply))
+        }) {
+          Ok(done) => {
+            let (after, reply) = done
+            state = after
+            serve.reply(reply)
+          }
+          Err(_) => serve.reply(serve.text(500, "internal error"))
+        }
+      }
+      None => return state
+    }
+  }
+  state
+}
+// The four functions below exist for `serve.run` only. The checker keeps programs from calling them.
+extern fn serve.begin<S>(start: S) -> S uses serve
+extern fn serve.keep<S>(state: S) -> Unit uses serve
+extern fn serve.attempt<T>(f: fn() -> T) -> Result<T, Text>
+extern fn serve.checked(reply: Reply) -> Reply
+fn serve.request(_ method: Text, _ path: Text, _ body: Text) -> Request {
+  Request { method, path, query: map_of([]), headers: map_of([]), body }
+}
+fn serve.text(status: Int, body: Text) -> Reply { Reply { status, headers: map_of([("content-type", "text/plain; charset=utf-8")]), body } }
+fn serve.html(status: Int, body: Text) -> Reply { Reply { status, headers: map_of([("content-type", "text/html; charset=utf-8")]), body } }
+fn serve.json(status: Int, value: Json) -> Reply { Reply { status, headers: map_of([("content-type", "application/json")]), body: json.format(value) } }

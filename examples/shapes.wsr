@@ -1,0 +1,18 @@
+use geometry
+
+fn largest(shapes: List<geometry.Shape>) -> Option<geometry.Shape> {
+  shapes.sort_by(|s| geometry.area(s)).last()
+}
+
+test "compares by area" {
+  assert largest([geometry.Circle(1.0), geometry.Rect(width: 2.0, height: 2.0)]) == Some(geometry.Rect(width: 2.0, height: 2.0))
+  assert largest([]) == None
+}
+
+fn main() uses console {
+  let shapes = [geometry.Circle(1.5), geometry.Rect(width: 2.0, height: 3.0)]
+  for s in shapes {
+    console.print("{s} has area {geometry.area(s).to_text(2)}")
+  }
+  console.print("largest: {largest(shapes)}")
+}

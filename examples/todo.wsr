@@ -1,0 +1,76 @@
+// A to-do list kept in a JSON file.
+type Task = { title: Text, done: Bool }
+
+fn to_json(tasks: List<Task>) -> Json {
+  JsonList(tasks.map(|t| JsonObject(map_of([("title", JsonText(t.title)), ("done", JsonBool(t.done))]))))
+}
+
+fn task_of(j: Json) -> Result<Task, Text> {
+  match j {
+    JsonObject(m) => match (m.get("title"), m.get("done")) {
+      (Some(JsonText(title)), Some(JsonBool(done))) => Ok(Task { title, done })
+      _ => Err("a task needs `title` and `done`")
+    }
+    _ => Err("a task must be an object")
+  }
+}
+
+fn load(path: Text) -> Result<List<Task>, Text> uses fs.read {
+  if !fs.exists(path) { return Ok([]) }
+  match json.parse(fs.read(path)?)? {
+    JsonList(items) => {
+      var tasks: List<Task> = []
+      for j in items {
+        tasks = tasks.push(task_of(j)?)
+      }
+      Ok(tasks)
+    }
+    _ => Err("{path} does not hold a list")
+  }
+}
+
+fn finish(tasks: List<Task>, number: Int) -> Result<List<Task>, Text>
+  ensures result.map(|r| r.len()).unwrap_or(tasks.len()) == tasks.len()
+{
+  if number < 1 || number > tasks.len() {
+    return Err("there is no task {number}")
+  }
+  var out = tasks
+  out[number - 1].done = true
+  Ok(out)
+}
+
+fn command(args: List<Text>, path: Text) -> Result<Text, Text> uses fs {
+  let tasks = load(path)?
+  match args {
+    ["add", ..words] => {
+      if words == [] { return Err("add what?") }
+      fs.write(path, json.format(to_json(tasks.push(Task { title: words.join(" "), done: false }))))?
+      Ok("added")
+    }
+    ["done", number] => {
+      let n = number.to_int().ok_or("not a number: {number}")?
+      fs.write(path, json.format(to_json(finish(tasks, n)?)))?
+      Ok("done")
+    }
+    [] => Ok(
+      tasks.enumerate().map(|e| {
+        let (i, t) = e
+        "{i + 1}. [{if t.done { "x" } else { " " }}] {t.title}"
+      }).join("\n"),
+    )
+    _ => Err("usage: todo [add WORDS | done NUMBER]")
+  }
+}
+
+test "add, finish and list" with empty_world() {
+  assert command(["add", "buy", "milk"], "t.json") == Ok("added")
+  assert command(["done", "1"], "t.json") == Ok("done")
+  assert command([], "t.json") == Ok("1. [x] buy milk")
+  assert command(["done", "2"], "t.json").is_err()
+}
+
+fn main() -> Result<Unit, Text> uses fs, env, console {
+  console.print(command(env.args(), "todo.json")?)
+  Ok(())
+}

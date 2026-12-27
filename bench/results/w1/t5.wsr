@@ -1,0 +1,93 @@
+fn is_amount(s: Text) -> Bool {
+  if s.len() == 0 {
+    return false
+  }
+  var ok = true
+  for ch in s.chars() {
+    let c = ch.code().unwrap_or(0)
+    if c < 48 || c > 57 {
+      ok = false
+    }
+  }
+  ok && s.to_int().unwrap_or(0) > 0
+}
+
+fn main() -> Result<Unit, Text> uses fs.read, console {
+  let text = fs.read("input.txt")?
+  let all = text.lines()
+  var last = 0
+  for i in 0..all.len() {
+    if all[i].trim().len() > 0 {
+      last = i + 1
+    }
+  }
+  var acc: Map<Text, Int> = map_of([])
+  for i in 0..last {
+    let w = all[i].split(" ")
+    let nw = w.len()
+    let cmd = w[0]
+    var err = ""
+    if cmd == "open" && nw == 2 {
+      if acc.has(w[1]) {
+        err = "exists"
+      } else {
+        acc = acc.insert(w[1], 0)
+      }
+    } else if cmd == "deposit" && nw == 3 {
+      if is_amount(w[2]) == false {
+        err = "bad amount"
+      } else if acc.has(w[1]) == false {
+        err = "no account {w[1]}"
+      } else {
+        let amt = w[2].to_int().unwrap_or(0)
+        acc = acc.insert(w[1], acc.get(w[1]).unwrap_or(0) + amt)
+      }
+    } else if cmd == "withdraw" && nw == 3 {
+      if is_amount(w[2]) == false {
+        err = "bad amount"
+      } else if acc.has(w[1]) == false {
+        err = "no account {w[1]}"
+      } else {
+        let amt = w[2].to_int().unwrap_or(0)
+        let bal = acc.get(w[1]).unwrap_or(0)
+        if amt > bal {
+          err = "insufficient"
+        } else {
+          acc = acc.insert(w[1], bal - amt)
+        }
+      }
+    } else if cmd == "transfer" && nw == 4 {
+      if is_amount(w[3]) == false {
+        err = "bad amount"
+      } else if acc.has(w[1]) == false {
+        err = "no account {w[1]}"
+      } else if acc.has(w[2]) == false {
+        err = "no account {w[2]}"
+      } else if w[1] == w[2] {
+        err = "same account"
+      } else {
+        let amt = w[3].to_int().unwrap_or(0)
+        let bf = acc.get(w[1]).unwrap_or(0)
+        if amt > bf {
+          err = "insufficient"
+        } else {
+          acc = acc.insert(w[1], bf - amt)
+          acc = acc.insert(w[2], acc.get(w[2]).unwrap_or(0) + amt)
+        }
+      }
+    } else {
+      err = "bad command"
+    }
+    if err.len() > 0 {
+      console.print("line {i + 1}: {err}")
+    }
+  }
+  var total = 0
+  for k in acc.keys() {
+    let b = acc.get(k).unwrap_or(0)
+    console.print("{k} {b}")
+    total += b
+  }
+  console.print("total {total}")
+  Ok(())
+}

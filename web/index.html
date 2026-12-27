@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Wasurena 言語</title>
+<meta name="claude:search" content="An interactive page about Wasurena, a programming language for authors who forget. Visitors stop a running payment program, fix it and resume it, compare two versions of a function, and check their own code in the browser. Blue forget-me-not flowers mark each recorded step. A language playground, in Japanese.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@600&family=Zen+Kaku+Gothic+New:wght@400;700&family=M+PLUS+1+Code:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--sky:light-dark(#8fb8ee,#16264d);--deep:light-dark(#17306b,#d9e6ff);--bg:light-dark(#ffffff,#0c142b);--ink:light-dark(#14203f,#e6ecfb);--pet:light-dark(#3f74cf,#7fa9f2);--eye:#ffd43a;--line:light-dark(#c3d5f3,#2b3f70);--leaf:light-dark(#2f6b45,#79b48d);--bad:light-dark(#7d0a2e,#ffabc2);--field:light-dark(#f3f7ff,#121d3d)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.75 "Zen Kaku Gothic New","Hiragino Sans",sans-serif;overflow-x:clip}
+section{padding:clamp(32px,5vw,68px) max(5vw,16px)}section>*{max-width:1200px;margin-inline:auto}
+.sky{background:var(--sky)}
+h1,h2{font-family:"Shippori Mincho","Hiragino Mincho ProN",serif;font-weight:600;color:var(--deep);line-height:1.2;margin-block:0 12px;text-wrap:balance}
+h1{font-size:clamp(36px,6vw,52px)}h2{font-size:clamp(25px,3.6vw,34px)}
+p{margin-block:0 16px;max-width:42em}section>p{margin-inline:auto;max-width:1200px}section>p>span{display:block;max-width:42em}
+code,pre,textarea{font:14px/1.6 "M PLUS 1 Code",Consolas,monospace}
+pre{margin:0;overflow-x:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr));gap:20px;margin-top:22px}
+textarea{width:100%;height:330px;padding:14px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);resize:vertical;white-space:pre;tab-size:2;font-size:max(14px,1em)}
+label{display:block;font-weight:700;margin-bottom:6px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-block:16px}
+button,select{font:700 16px/1.2 "Zen Kaku Gothic New",sans-serif;min-height:46px;padding:10px 20px;border-radius:6px;border:1px solid var(--deep);background:var(--bg);color:var(--deep);cursor:pointer;max-width:100%}
+button.main{background:var(--deep);color:var(--bg)}button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:3px solid var(--eye);outline-offset:2px}
+#stem{list-style:none;margin:22px auto 0;padding:26px 18px 20px;display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:22px 0;background:var(--bg);border-radius:6px;min-height:190px}
+#stem li{text-align:center;font-size:13px;line-height:1.4;position:relative;padding:0 4px;overflow-wrap:anywhere}
+#stem li::before{content:"";position:absolute;top:30px;left:0;right:0;height:3px;background:var(--leaf)}
+#stem svg{width:62px;height:62px;position:relative;display:block;margin:0 auto 6px}
+#stem .bud svg{transform:scale(.5)}#stem .bud{opacity:.75}#stem .cut{color:var(--bad);font-weight:700}
+#stem .old .pt{fill:var(--line)}
+@media(prefers-reduced-motion:no-preference){#stem .new svg{animation:open .45s backwards}@keyframes open{from{transform:scale(0) rotate(-60deg)}}}
+.out{background:var(--field);border:1px solid var(--line);border-radius:6px;padding:14px;min-height:92px}
+#msg{font-weight:700;max-width:none}.bad{color:var(--bad)}
+dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:26px 34px;margin-block:20px 0}dt{font:600 21px/1.4 "Shippori Mincho",serif;color:var(--deep)}dd{margin:4px 0 0}
+</style></head><body>
+<section class="sky"><h1>Wasurena</h1>
+<p><span>忘れてしまう書き手のための言語。プログラムが外の世界に触れるたびに、花がひとつ咲いて記録に残ります。途中で倒れても、直して続きから動かせます。</span></p>
+<ol id="stem" aria-label="記録された操作"></ol>
+<div class="row"><button class="main" id="go">読み込み中</button><button id="had" hidden>台帳にある(次へ進む)</button><button id="fix">バグを直す</button><button id="reset">最初に戻す</button><select id="cut" aria-label="停電させる場所"></select></div>
+<p id="msg" aria-live="polite">処理系を読み込んでいます。</p>
+<div class="two"><div><label for="pay">送金プログラム(編集できます)</label><textarea id="pay" spellcheck="false"></textarea></div>
+<div><label>送金の台帳 ledger.txt</label><pre class="out" id="ledger"></pre><p></p><label>止まった理由</label><pre class="out" id="why"></pre></div></div>
+</section>
+<section><h2>書き換えで何が変わったかを、実例で答える</h2>
+<p><span>左が元の関数、右が「整理しただけ」のつもりの関数です。両方を動かして、結果が食い違う入力を探し、いちばん小さい例を見せます。</span></p>
+<div class="two"><div><label for="old">変更前</label><textarea id="old" spellcheck="false"></textarea></div><div><label for="new">変更後</label><textarea id="new" spellcheck="false"></textarea></div></div>
+<div class="row"><button class="main" id="cmp">比べる</button></div><pre class="out" id="cmpout"></pre></section>
+<section class="sky"><h2>書いて、確かめる</h2>
+<p><span>「検査」は型と副作用を調べ、条件を証明できたものと実行時に確かめるものに分けます。「試験」は、自動生成した入力と、通信や書き込みの失敗を試します。</span></p>
+<div class="row"><select id="sample" aria-label="例題"></select><button class="main" id="chk">検査</button><button id="tst">試験</button><button id="fx">自動修正</button><button id="fm">整形</button></div>
+<div class="two"><div><label for="src">プログラム</label><textarea id="src" spellcheck="false" style="height:460px"></textarea></div><div><label>結果</label><pre class="out" id="res"></pre></div></div></section>
+<section><h2>仕組みはひとつ、効き目は五つ</h2>
+<p><span>外の世界に触れる操作は、すべて関数の型に現れ、すべて同じ窓口を通ります。五つの機能は、この窓口の使い方の違いです。</span></p>
+<dl><div><dt>権限</dt><dd>窓口で断る。宣言していない通信はコンパイルできず、許可していない通信は実行できません。</dd></div><div><dt>再現</dt><dd>窓口が記録から答える。失敗した実行を、外部に触れずにもう一度たどれます。</dd></div><div><dt>再開</dt><dd>途中までは記録から、その先は本物から答える。済んだ操作は繰り返しません。</dd></div><div><dt>試験</dt><dd>窓口が作り物の世界から答える。モックは要らず、失敗も一つずつ起こせます。</dd></div><div><dt>差分</dt><dd>新旧の版に同じ世界を見せ、行動の違いを比べます。</dd></div></dl></section>
+<section class="sky"><h2>解決しないこと</h2>
+<dl><div><dt>間違った仕様</dt><dd>条件に書かれていない間違いは見つかりません。「200個の入力で成り立った」は証明ではなく、証明とは分けて表示します。</dd></div><div><dt>起きたかどうか不明な操作</dt><dd>操作の最中に落ちると、済んだかどうかは誰にもわかりません。二度行うと困る操作なら、黙って再実行せずに止まって尋ねます。</dd></div><div><dt>版 0.3 にまだ無いもの</dt><dd>並列計算、データベース接続、パッケージ管理、機械語への変換。速さが要る計算には向きません。Webサービスは書けますが、このページの上では動かせません。</dd></div></dl></section>
+<script src="engine.js"></script>
+<script>{
+const $=i=>document.getElementById(i),PAY=`type Payment = { person: Text, amount: Int } where amount > 0
+
+fn parse(line: Text) -> Result<Payment, Text> {
+  match line.split(" ") {
+    [person, amount] => match amount.to_int() {
+      Some(n) => Ok(Payment { person, amount: n })
+      _ => Err("bad amount: {line}")
+    }
+    _ => Err("bad line: {line}")
+  }
+}
+
+fn main() -> Result<Unit, Text> uses fs, console {
+  for line in fs.read("payments.txt")?.lines() {
+    match parse(line) {
+      Ok(p) => {
+        fs.append("ledger.txt", "{p.person} {p.amount}\\n")?
+        console.print("paid {p.person}")
+      }
+      Err(e) => console.print("skipped, {e}")
+    }
+  }
+  Ok(())
+}
+`,LIST="ann 5\nbob 7\ncat 0\ndan 9\neve 3\n",
+OLD=`fn price(total: Int, member: Bool) -> Int
+  requires total >= 0
+{
+  if member && total >= 1000 { return total - total / 10 }
+  total
+}
+`,NEW=`fn price(total: Int, member: Bool) -> Int
+  requires total >= 0
+{
+  let rate = if member && total > 1000 { 10 } else { 0 }
+  total - total * rate / 100
+}
+`,SAMPLES={"二分探索(証明)":`fn is_sorted(xs: List<Int>) -> Bool {
+  for i in 1..xs.len() {
+    if xs[i - 1] > xs[i] { return false }
+  }
+  true
+}
+
+fn search(xs: List<Int>, target: Int) -> Option<Int>
+  requires is_sorted(xs)
+{
+  var low = 0
+  var high = xs.len()
+  while low < high {
+    let middle = low + (high - low) / 2
+    if xs[middle] == target { return Some(middle) }
+    if xs[middle] < target { low = middle + 1 } else { high = middle }
+  }
+  None
+}
+`,"見落とし(反例)":`fn average(xs: List<Int>) -> Int {
+  xs.sum() / xs.len()
+}
+
+fn initials(name: Text) -> Text {
+  name.split(" ").map(|w| w.chars()[0]).join("")
+}
+`,"間違いだらけ(自動修正)":`fn add(a: Int, b: Int) -> Int { a + b }
+
+fn half(x: Float) -> Float { x / 2 }
+
+fn describe(xs: List<Int>) -> Text { xs.lenght().to_string() }
+
+fn say(s: Text) { print("{s} {add(1, 2)}") }
+
+fn main() uses console { say(describe([1, 2, 3])) }
+`,"通信の失敗(試験)":`fn fetch(url: Text) -> Result<Text, Text> uses net {
+  let r = net.get(url)?
+  if r.status == 200 { Ok(r.body) } else { Err("status {r.status}") }
+}
+
+fn title(url: Text) -> Text uses net {
+  match fetch(url) {
+    Ok(t) => t
+    Err(e) => panic(e)
+  }
+}
+
+test "reads the page" with World { ..empty_world(), http: map_of([("http://a.example/", "hello")]) } {
+  assert title("http://a.example/") == "hello"
+}
+`};
+let W;const call=q=>{const b=new TextEncoder().encode(JSON.stringify(q)),p=W.wsr_alloc(b.length);new Uint8Array(W.memory.buffer).set(b,p);const r=W.wsr_call(p,b.length),n=new DataView(W.memory.buffer).getUint32(r,true),t=new TextDecoder().decode(new Uint8Array(W.memory.buffer,r+4,n));W.wsr_free(r,n);return JSON.parse(t)};
+const safe=q=>{try{return call(q)}catch(e){boot();return{ok:false,text:"処理系が止まりました。読み込み直したので、もう一度試せます。\n"+e}}};
+const boot=async()=>{const b=Uint8Array.from(atob(WASM),c=>c.charCodeAt(0));W=(await WebAssembly.instantiate(b,{})).instance.exports};
+let S={files:{"payments.txt":LIST},journal:"",seen:0,done:false};
+const flower=`<svg viewBox="-32 -32 64 64" aria-hidden="true">${[0,72,144,216,288].map(a=>`<circle class="pt" cx="0" cy="-15" r="12.5" fill="var(--pet)" transform="rotate(${a})"/>`).join('')}<circle r="8" fill="#fff"/><circle r="5.5" fill="var(--eye)"/></svg>`;
+const NAMES={"fs.read":"読む","fs.append":"送金","console.print":"表示","fs.write":"書く"};
+function draw(fresh){
+  const ls=S.journal.split("\n").filter(Boolean).slice(1).map(l=>JSON.parse(l)),st=[];
+  for(const l of ls){if(l.do)st.push({n:l.do,a:l.with,ok:false});else if("got" in l)st.at(-1).ok=true}
+  const ol=$("stem");ol.replaceChildren();
+  st.forEach((s,i)=>{const li=document.createElement("li");li.className=(i>=fresh?"new":"")+(s.ok?"":" cut");li.innerHTML=flower;if(i>=fresh)li.firstChild.style.animationDelay=(i-fresh)*70+"ms";li.append((NAMES[s.n]||s.n)+(s.ok?"":"(途中で停止)"),document.createElement("br"),String(s.n=="fs.append"?s.a[1]:s.a[0]).trim());ol.append(li)});
+  if(!S.done)for(let i=0;i<2;i++){const li=document.createElement("li");li.className="bud";li.innerHTML=flower;li.append(i?"":"まだ咲いていない");ol.append(li)}
+  $("ledger").textContent=S.files["ledger.txt"]||"(まだ何もない)";S.steps=st.length}
+function run(doubt){
+  const c=$("cut").value,before=S.steps||0;
+  const q={cmd:"run",src:$("pay").value,files:S.files,journal:S.journal,doubt};
+  if(c!=="none"){const[k,a]=c.split(":");q.kill_at=+k;q.kill_after=a=="1"}
+  const r=safe(q);$("why").textContent=r.text||"";$("why").className="out"+(r.ok?"":" bad");
+  if(r.files){S.files=r.files;S.journal=r.journal}S.done=r.status=="done";$("cut").value="none";draw(before);
+  const n=(S.files["ledger.txt"]||"").split("\n").filter(Boolean),dup=n.length-new Set(n).size;
+  $("msg").className=r.ok?"":"bad";
+  $("msg").textContent={done:`最後まで終わりました。${before?`記録済みの${before}件は繰り返さず、`:""}送金は${n.length}件、二重の送金は${dup}件です。`,killed:"停電しました。記録はここまで残っています。もう一度動かすと続きから始まります。",errors:"プログラムに誤りがあり、動かす前に止めました。",in_doubt:"前回は送金の最中に落ちたので、済んだかどうか判断できません。送金の台帳に名前があるか確かめて、どちらかを選んでください。",diverged:"プログラムが、記録と違う操作をしようとしました。済んだことは変えられないので止めました。"}[r.status]||`途中で止まりました。済んだ${S.steps}件は記録に残っています。${$("pay").value==PAY?"「バグを直す」を押してから、続きを動かしてください。":""}`;
+  S.ask=r.status=="in_doubt";
+  btn()}
+function btn(){$("go").textContent=S.done?"完了":S.ask?"台帳に無い(やり直す)":S.steps?"続きから動かす":"動かす";$("go").disabled=!!S.done;$("had").hidden=!S.ask;$("cut").disabled=!!S.steps}
+const cuts=()=>{$("cut").innerHTML='<option value="none">停電させない</option>'+[["1:0","1人目の送金の直前で停電"],["1:1","1人目の送金の直後、記録の前に停電"],["2:0","1人目の表示の前に停電"],["3:0","2人目の送金の直前で停電"]].map(x=>`<option value="${x[0]}">${x[1]}</option>`).join('')};
+function reset(){S={files:{"payments.txt":LIST},journal:"",done:false};$("pay").value=PAY;$("why").textContent="";$("why").className="out";$("msg").className="";$("msg").textContent="5人に送金します。「cat 0」の行でバグが出ます。";draw(0);btn()}
+$("go").onclick=()=>run(S.ask?"retry":"");$("had").onclick=()=>run("done");$("reset").onclick=reset;$("fix").onclick=()=>{$("pay").value=$("pay").value.replace("Some(n) =>","Some(n) if n > 0 =>");$("msg").className="";$("msg").textContent="0円以下を弾く条件を足しました。続きを動かしてください。"};
+const cmp=()=>{const r=safe({cmd:"diff",old:$("old").value,src:$("new").value});$("cmpout").textContent=r.text;$("cmpout").className="out"+(r.ok?"":" bad")};$("cmp").onclick=cmp;
+const show=r=>{$("res").textContent=r.text;$("res").className="out"+(r.ok?"":" bad")},chk=()=>show(safe({cmd:"check",src:$("src").value}));
+$("chk").onclick=chk;$("tst").onclick=()=>show(safe({cmd:"test",src:$("src").value}));
+$("fx").onclick=()=>{const r=safe({cmd:"fix",src:$("src").value});if(r.src!=null){$("src").value=r.src;const c=safe({cmd:"check",src:r.src});c.text=`${r.count}か所を直しました\n\n`+c.text;show(c)}else show(r)};
+$("fm").onclick=()=>{const r=safe({cmd:"format",src:$("src").value});if(r.src!=null){$("src").value=r.src;show({ok:true,text:"整形しました"})}else show(r)};
+$("sample").innerHTML=Object.keys(SAMPLES).map(k=>`<option>${k}</option>`).join('');const pick=()=>{$("src").value=SAMPLES[$("sample").value];chk()};
+$("sample").onchange=pick;for(const t of document.querySelectorAll("textarea"))t.addEventListener("keydown",e=>{if(e.key=="Tab"&&!e.shiftKey&&!e.altKey){e.preventDefault();t.setRangeText("  ",t.selectionStart,t.selectionEnd,"end")}});
+const start=async d=>{$("old").value=d.old??OLD;$("new").value=d.new??NEW;await boot();cuts();if(d.S){S=d.S;$("pay").value=d.pay;$("msg").textContent=d.msg;$("why").textContent=d.why;draw(1e9);btn()}else{reset();run("")}cmp();if(d.src!=null){$("sample").value=d.sample;$("src").value=d.src;chk()}else pick()};
+const hot=window.claude?.hot;hot?.snapshot?.(()=>({S,pay:$("pay").value,msg:$("msg").textContent,why:$("why").textContent,old:$("old").value,new:$("new").value,src:$("src").value,sample:$("sample").value}));
+if(hot?.ready)hot.ready(d=>start(d??{}));else start(hot?.data??{});
+}</script></body></html>

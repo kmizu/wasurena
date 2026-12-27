@@ -1,0 +1,103 @@
+fn parse(text: Text) -> List<List<Text>> {
+  let none: List<Text> = []
+  let cs = text.chars()
+  let n = cs.len()
+  var records: List<List<Text>> = []
+  var fields: List<Text> = none
+  var field = ""
+  var inq = false
+  var started = false
+  var i = 0
+  while i < n {
+    let c = cs.get(i).unwrap_or("")
+    let k = c.code().unwrap_or(0)
+    if inq {
+      if k == 34 {
+        let nk = cs.get(i + 1).unwrap_or("").code().unwrap_or(0)
+        if nk == 34 {
+          field = "{field}{c}"
+          i = i + 1
+        } else {
+          inq = false
+        }
+      } else {
+        field = "{field}{c}"
+      }
+    } else {
+      if k == 34 && field.len() == 0 {
+        inq = true
+        started = true
+      } else {
+        if k == 44 {
+          fields = fields.push(field)
+          field = ""
+          started = true
+        } else {
+          if k == 10 {
+            if started {
+              fields = fields.push(field)
+              records = records.push(fields)
+            }
+            fields = none
+            field = ""
+            started = false
+          } else {
+            field = "{field}{c}"
+            started = true
+          }
+        }
+      }
+    }
+    i = i + 1
+  }
+  if started {
+    fields = fields.push(field)
+    records = records.push(fields)
+  }
+  records
+}
+
+fn escape(v: Text) -> Text {
+  var out = ""
+  for c in v.chars() {
+    if c.code().unwrap_or(0) == 10 {
+      out = "{out}\\n"
+    } else {
+      out = "{out}{c}"
+    }
+  }
+  out
+}
+
+fn main() -> Result<Unit, Text> uses fs.read, console {
+  let text = fs.read("input.txt")?
+  let recs = parse(text)
+  let none: List<Text> = []
+  if recs.len() == 0 {
+    return Ok(())
+  }
+  let header = recs.get(0).unwrap_or(none)
+  let hn = header.len()
+  var r = 1
+  while r < recs.len() {
+    let f = recs.get(r).unwrap_or(none)
+    console.print("record {r}")
+    var j = 0
+    while j < hn {
+      let col = header.get(j).unwrap_or("")
+      if j < f.len() {
+        let v = escape(f.get(j).unwrap_or(""))
+        console.print("  {col}={v}")
+      } else {
+        console.print("  {col} missing")
+      }
+      j = j + 1
+    }
+    if f.len() > hn {
+      let extra = f.len() - hn
+      console.print("  extra {extra}")
+    }
+    r = r + 1
+  }
+  Ok(())
+}

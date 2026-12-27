@@ -1,0 +1,35 @@
+// Pays everyone in a list. Appending to the ledger stands for charging a card: doing it twice is a real mistake.
+// Run it with --journal, stop it anywhere, change the code, and run it again: nobody is paid twice.
+type Payment = { person: Text, amount: Int } where amount > 0
+
+fn parse(line: Text) -> Result<Payment, Text> {
+  match line.split(" ") {
+    [person, amount] => match amount.to_int() {
+      Some(n) if n > 0 => Ok(Payment { person, amount: n })
+      _ => Err("bad amount: {line}")
+    }
+    _ => Err("bad line: {line}")
+  }
+}
+
+fn pay(p: Payment) -> Result<Unit, Text> uses fs.write {
+  fs.append("ledger.txt", "{p.person} {p.amount}\n")
+}
+
+fn main() -> Result<Unit, Text> uses fs, console {
+  for line in fs.read("payments.txt")?.lines() {
+    match parse(line) {
+      Ok(p) => {
+        pay(p)?
+        console.print("paid {p.person}")
+      }
+      Err(e) => console.print("skipped, {e}")
+    }
+  }
+  Ok(())
+}
+
+test "pays valid lines only" with World { ..empty_world(), files: map_of([("payments.txt", "ann 5\nbob x\ncat 7")]) } {
+  assert main() == Ok(())
+  assert fs.read("ledger.txt") == Ok("ann 5\ncat 7\n")
+}

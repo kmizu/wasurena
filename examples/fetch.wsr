@@ -1,0 +1,31 @@
+// Fetches a page, trying again after a failure. Tests simulate the network, including its failures.
+fn fetch(url: Text, tries: Int) -> Result<Text, Text> uses net, clock
+  requires tries >= 1
+{
+  var last = ""
+  for i in 0..tries {
+    match net.get(url) {
+      Ok(r) if r.status == 200 => return Ok(r.body)
+      Ok(r) if r.status < 500 => return Err("{url}: status {r.status}")
+      Ok(r) => {
+        last = "status {r.status}"
+      }
+      Err(e) => {
+        last = e
+      }
+    }
+    clock.sleep(100 * (i + 1))
+  }
+  Err("{url}: gave up after {tries} tries: {last}")
+}
+
+test "returns the page" with World { ..empty_world(), http: map_of([("http://a.example/", "hello")]) } {
+  assert fetch("http://a.example/", 3) == Ok("hello")
+  assert fetch("http://b.example/", 3) == Err("http://b.example/: status 404")
+}
+
+fn main() -> Result<Unit, Text> uses net, clock, env, console {
+  let url = env.args().first().ok_or("usage: fetch URL")?
+  console.print(fetch(url, 3)?)
+  Ok(())
+}

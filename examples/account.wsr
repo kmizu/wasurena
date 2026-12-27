@@ -1,0 +1,46 @@
+// Contracts and a type that cannot hold a wrong value.
+type Account = { owner: Text, balance: Int } where balance >= 0
+
+fn deposit(account: Account, amount: Int) -> Account
+  requires amount > 0
+  ensures result.balance == account.balance + amount
+{
+  Account { ..account, balance: account.balance + amount }
+}
+
+fn withdraw(account: Account, amount: Int) -> Result<Account, Text>
+  requires amount > 0
+{
+  if amount > account.balance {
+    return Err("{account.owner} has only {account.balance}")
+  }
+  Ok(Account { ..account, balance: account.balance - amount })
+}
+
+fn transfer(from: Account, to: Account, amount: Int) -> Result<(Account, Account), Text>
+  requires amount > 0
+{
+  let left = withdraw(from, amount)?
+  Ok((left, deposit(to, amount)))
+}
+
+test "a transfer keeps the total" {
+  let a = Account { owner: "Ann", balance: 100 }
+  let b = Account { owner: "Bob", balance: 20 }
+  match transfer(from: a, to: b, 30) {
+    Ok((x, y)) => {
+      assert x.balance == 70
+      assert x.balance + y.balance == 120
+    }
+    Err(e) => panic(e)
+  }
+  assert transfer(from: a, to: b, 101).is_err()
+}
+
+fn main() -> Result<Unit, Text> uses console {
+  let ann = Account { owner: "Ann", balance: 100 }
+  let bob = Account { owner: "Bob", balance: 0 }
+  let (a, b) = transfer(from: ann, to: bob, 40)?
+  console.print("{a.owner}: {a.balance}, {b.owner}: {b.balance}")
+  Ok(())
+}

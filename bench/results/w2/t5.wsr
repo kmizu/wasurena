@@ -1,0 +1,111 @@
+fn is_digits(s: Text) -> Bool {
+  if s.len() == 0 {
+    return false
+  }
+  for c in s.chars() {
+    let n = c.code().unwrap_or(0)
+    if n < 48 || n > 57 {
+      return false
+    }
+  }
+  true
+}
+
+fn main() -> Result<Unit, Text> uses fs.read, console {
+  let text = fs.read("input.txt")?
+  let lines = text.lines()
+  var last = lines.len()
+  while last > 0 && lines.get(last - 1).unwrap_or("").len() == 0 {
+    last = last - 1
+  }
+  var bal: Map<Text, Int> = map_of([])
+  var fails: List<Text> = []
+  var i = 0
+  while i < last {
+    let w = lines.get(i).unwrap_or("").split(" ")
+    let cmd = w.get(0).unwrap_or("")
+    let n = w.len()
+    var kind = 0
+    if cmd == "open" && n == 2 {
+      kind = 1
+    }
+    if cmd == "deposit" && n == 3 {
+      kind = 2
+    }
+    if cmd == "withdraw" && n == 3 {
+      kind = 3
+    }
+    if cmd == "transfer" && n == 4 {
+      kind = 4
+    }
+    var err = ""
+    if kind == 0 {
+      err = "bad command"
+    }
+    var amt = ""
+    if kind == 2 || kind == 3 {
+      amt = w.get(2).unwrap_or("")
+    }
+    if kind == 4 {
+      amt = w.get(3).unwrap_or("")
+    }
+    let amtOk = is_digits(amt) && amt.to_int().unwrap_or(0) > 0
+    if err.len() == 0 && kind >= 2 && amtOk == false {
+      err = "bad amount"
+    }
+    let a = w.get(1).unwrap_or("")
+    let b = w.get(2).unwrap_or("")
+    if err.len() == 0 && (kind == 2 || kind == 3) && bal.has(a) == false {
+      err = "no account {a}"
+    }
+    if err.len() == 0 && kind == 4 && bal.has(a) == false {
+      err = "no account {a}"
+    }
+    if err.len() == 0 && kind == 4 && bal.has(b) == false {
+      err = "no account {b}"
+    }
+    if err.len() == 0 && kind == 4 && a == b {
+      err = "same account"
+    }
+    if err.len() == 0 && kind == 1 && bal.has(a) {
+      err = "exists"
+    }
+    let have = bal.get(a).unwrap_or(0)
+    let amtV = amt.to_int().unwrap_or(0)
+    if err.len() == 0 && (kind == 3 || kind == 4) && have < amtV {
+      err = "insufficient"
+    }
+    if err.len() == 0 {
+      if kind == 1 {
+        bal = bal.insert(a, 0)
+      }
+      if kind == 2 {
+        bal = bal.insert(a, have + amtV)
+      }
+      if kind == 3 {
+        bal = bal.insert(a, have - amtV)
+      }
+      if kind == 4 {
+        bal = bal.insert(a, have - amtV)
+        let bv = bal.get(b).unwrap_or(0)
+        bal = bal.insert(b, bv + amtV)
+      }
+    }
+    if err.len() > 0 {
+      let ln = i + 1
+      fails = fails.push("line {ln}: {err}")
+    }
+    i = i + 1
+  }
+  for f in fails {
+    console.print(f)
+  }
+  var total = 0
+  for name in bal.keys() {
+    let v = bal.get(name).unwrap_or(0)
+    total = total + v
+    console.print("{name} {v}")
+  }
+  console.print("total {total}")
+  Ok(())
+}

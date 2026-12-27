@@ -1,0 +1,27 @@
+[package]
+name = "wasurena"
+version = "0.3.0"
+edition = "2021"
+description = "A programming language for authors who forget: every run can be replayed, resumed and compared"
+
+[lib]
+crate-type = ["rlib", "cdylib"]
+
+[[bin]]
+name = "wasurena"
+path = "src/main.rs"
+required-features = ["cli"]
+
+[features]
+default = ["cli"]
+cli = ["dep:ureq"]
+
+[dependencies]
+ureq = { version = "2.12", optional = true }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
+panic = "unwind"

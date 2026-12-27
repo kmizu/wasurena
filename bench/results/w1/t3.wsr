@@ -1,0 +1,143 @@
+type St = { pos: Int, err: Bool, dz: Bool }
+type Res = { v: Int, s: St }
+
+fn is_digit_char(ch: Text) -> Bool {
+  let c = ch.code().unwrap_or(0)
+  c >= 48 && c <= 57
+}
+
+fn is_number(t: Text) -> Bool {
+  is_digit_char(t.slice(0, 1))
+}
+
+fn tokenize(line: Text) -> List<Text> {
+  var toks: List<Text> = []
+  var cur = ""
+  for ch in line.chars() {
+    if is_digit_char(ch) {
+      cur = "{cur}{ch}"
+    } else {
+      if cur.len() > 0 {
+        toks = toks.push(cur)
+        cur = ""
+      }
+      if ch != " " {
+        toks = toks.push(ch)
+      }
+    }
+  }
+  if cur.len() > 0 {
+    toks = toks.push(cur)
+  }
+  toks
+}
+
+fn peek(toks: List<Text>, pos: Int) -> Text {
+  if pos < toks.len() { toks[pos] } else { "" }
+}
+
+fn primary(toks: List<Text>, s: St) -> Res {
+  if s.err {
+    return Res { v: 0, s: s }
+  }
+  let t = peek(toks, s.pos)
+  if t == "(" {
+    let r = expr(toks, St { pos: s.pos + 1, err: s.err, dz: s.dz })
+    if r.s.err {
+      return r
+    }
+    if peek(toks, r.s.pos) == ")" {
+      return Res { v: r.v, s: St { pos: r.s.pos + 1, err: false, dz: r.s.dz } }
+    }
+    return Res { v: 0, s: St { pos: r.s.pos, err: true, dz: r.s.dz } }
+  }
+  if is_number(t) {
+    return Res { v: t.to_int().unwrap_or(0), s: St { pos: s.pos + 1, err: false, dz: s.dz } }
+  }
+  Res { v: 0, s: St { pos: s.pos, err: true, dz: s.dz } }
+}
+
+fn unary(toks: List<Text>, s: St) -> Res {
+  if s.err {
+    return Res { v: 0, s: s }
+  }
+  if peek(toks, s.pos) == "-" {
+    let r = unary(toks, St { pos: s.pos + 1, err: false, dz: s.dz })
+    return Res { v: 0 - r.v, s: r.s }
+  }
+  primary(toks, s)
+}
+
+fn term_rest(toks: List<Text>, left: Res) -> Res {
+  if left.s.err {
+    return left
+  }
+  let op = peek(toks, left.s.pos)
+  if op == "*" || op == "/" {
+    let r = unary(toks, St { pos: left.s.pos + 1, err: false, dz: left.s.dz })
+    if r.s.err {
+      return r
+    }
+    if op == "*" {
+      return term_rest(toks, Res { v: left.v * r.v, s: r.s })
+    }
+    if r.v == 0 {
+      return term_rest(toks, Res { v: 0, s: St { pos: r.s.pos, err: false, dz: true } })
+    }
+    return term_rest(toks, Res { v: left.v / r.v, s: r.s })
+  }
+  left
+}
+
+fn term(toks: List<Text>, s: St) -> Res {
+  term_rest(toks, unary(toks, s))
+}
+
+fn expr_rest(toks: List<Text>, left: Res) -> Res {
+  if left.s.err {
+    return left
+  }
+  let op = peek(toks, left.s.pos)
+  if op == "+" || op == "-" {
+    let r = term(toks, St { pos: left.s.pos + 1, err: false, dz: left.s.dz })
+    if r.s.err {
+      return r
+    }
+    if op == "+" {
+      return expr_rest(toks, Res { v: left.v + r.v, s: r.s })
+    }
+    return expr_rest(toks, Res { v: left.v - r.v, s: r.s })
+  }
+  left
+}
+
+fn expr(toks: List<Text>, s: St) -> Res {
+  expr_rest(toks, term(toks, s))
+}
+
+fn eval_line(line: Text) -> Text {
+  let toks = tokenize(line)
+  let r = expr(toks, St { pos: 0, err: false, dz: false })
+  if r.s.err || r.s.pos != toks.len() {
+    "syntax error"
+  } else if r.s.dz {
+    "division by zero"
+  } else {
+    "{r.v}"
+  }
+}
+
+fn main() -> Result<Unit, Text> uses fs.read, console {
+  let text = fs.read("input.txt")?
+  let all = text.lines()
+  var last = 0
+  for i in 0..all.len() {
+    if all[i].trim().len() > 0 {
+      last = i + 1
+    }
+  }
+  for i in 0..last {
+    console.print(eval_line(all[i]))
+  }
+  Ok(())
+}

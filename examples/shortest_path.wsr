@@ -1,0 +1,53 @@
+// Dijkstra's algorithm on a small road map.
+type Road = { from: Text, to: Text, length: Int } where length >= 0
+
+fn shortest(roads: List<Road>, start: Text, goal: Text) -> Option<Int>
+  ensures result.unwrap_or(0) >= 0
+{
+  var best: Map<Text, Int> = map_of([(start, 0)])
+  var done: Map<Text, Bool> = map_of([])
+  while true {
+    let open = best.entries().filter(|e| {
+      let (town, _) = e
+      !done.has(town)
+    }).sort_by(|e| {
+      let (_, distance) = e
+      distance
+    })
+    match open {
+      [] => return None
+      [(town, distance), ..] => {
+        if town == goal { return Some(distance) }
+        done = done.insert(town, true)
+        for r in roads {
+          if r.from == town {
+            let through = distance + r.length
+            if through < best.get(r.to).unwrap_or(through + 1) {
+              best = best.insert(r.to, through)
+            }
+          }
+        }
+      }
+    }
+  }
+  None
+}
+
+test "prefers the shorter detour" {
+  let roads = [
+    Road { from: "a", to: "b", length: 10 },
+    Road { from: "a", to: "c", length: 3 },
+    Road { from: "c", to: "b", length: 4 },
+  ]
+  assert shortest(roads, start: "a", goal: "b") == Some(7)
+  assert shortest(roads, start: "b", goal: "a") == None
+}
+
+fn main() uses console {
+  let roads = [
+    Road { from: "Tokyo", to: "Nagoya", length: 350 },
+    Road { from: "Nagoya", to: "Osaka", length: 190 },
+    Road { from: "Tokyo", to: "Osaka", length: 600 },
+  ]
+  console.print("Tokyo to Osaka: {shortest(roads, start: "Tokyo", goal: "Osaka")}")
+}

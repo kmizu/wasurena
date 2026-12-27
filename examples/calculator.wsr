@@ -1,0 +1,110 @@
+// A tokenizer, a recursive-descent parser and an evaluator.
+type Token = Number(value: Int) | Symbol(text: Text)
+
+type Expr = Literal(value: Int) | Binary(op: Text, left: Expr, right: Expr)
+
+fn tokenize(source: Text) -> Result<List<Token>, Text> {
+  var tokens: List<Token> = []
+  var digits = ""
+  for c in source.chars() {
+    if "0123456789".contains(c) {
+      digits = "{digits}{c}"
+      continue
+    }
+    if digits != "" {
+      tokens = tokens.push(Number(digits.to_int().ok_or("number too large: {digits}")?))
+      digits = ""
+    }
+    if "+-*/()".contains(c) {
+      tokens = tokens.push(Symbol(c))
+    } else if c != " " {
+      return Err("unexpected character: {c}")
+    }
+  }
+  if digits != "" {
+    tokens = tokens.push(Number(digits.to_int().ok_or("number too large: {digits}")?))
+  }
+  Ok(tokens)
+}
+
+fn level(op: Text) -> Int {
+  match op {
+    "+" => 1
+    "-" => 1
+    "*" => 2
+    "/" => 2
+    _ => 0
+  }
+}
+
+// Each parser returns the expression and the position after it.
+fn parse_atom(tokens: List<Token>, at: Int) -> Result<(Expr, Int), Text> {
+  match tokens.get(at) {
+    Some(Number(n)) => Ok((Literal(n), at + 1))
+    Some(Symbol("(")) => {
+      let (inner, next) = parse_level(tokens, at: at + 1, min_level: 1)?
+      if tokens.get(next) != Some(Symbol(")")) { return Err("missing )") }
+      Ok((inner, next + 1))
+    }
+    Some(Symbol(s)) => Err("unexpected {s}")
+    None => Err("unexpected end")
+  }
+}
+
+fn parse_level(tokens: List<Token>, at: Int, min_level: Int) -> Result<(Expr, Int), Text>
+  requires min_level >= 1
+{
+  let (first, after) = parse_atom(tokens, at)?
+  var left = first
+  var next = after
+  while true {
+    match tokens.get(next) {
+      Some(Symbol(op)) if level(op) >= min_level => {
+        let (right, end) = parse_level(tokens, at: next + 1, min_level: level(op) + 1)?
+        left = Binary(op: op, left: left, right: right)
+        next = end
+      }
+      _ => return Ok((left, next))
+    }
+  }
+  Ok((left, next))
+}
+
+fn evaluate(e: Expr) -> Result<Int, Text> {
+  match e {
+    Literal(n) => Ok(n)
+    Binary(op, l, r) => {
+      let a = evaluate(l)?
+      let b = evaluate(r)?
+      match op {
+        "+" => Ok(a + b)
+        "-" => Ok(a - b)
+        "*" => Ok(a * b)
+        _ => if b == 0 { Err("division by zero") } else { Ok(a / b) }
+      }
+    }
+  }
+}
+
+fn calculate(source: Text) -> Result<Int, Text> {
+  let tokens = tokenize(source)?
+  let (e, next) = parse_level(tokens, at: 0, min_level: 1)?
+  if next < tokens.len() { return Err("unexpected {tokens[next]}") }
+  evaluate(e)
+}
+
+test "precedence and grouping" {
+  assert calculate("1 + 2 * 3") == Ok(7)
+  assert calculate("(1 + 2) * 3") == Ok(9)
+  assert calculate("10 - 4 - 3") == Ok(3)
+  assert calculate("8 / 0") == Err("division by zero")
+  assert calculate("1 +").is_err()
+}
+
+fn main() uses console, env {
+  let source = env.args().join(" ")
+  match calculate(if source == "" { "2 * (3 + 4) - 5" } else { source }) {
+    Ok(n) => console.print("{n}")
+    Err(e) => console.print("error: {e}")
+  }
+}

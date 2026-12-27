@@ -1,0 +1,48 @@
+// A web service whose only database is its own memory.
+// Run it with a journal, and the entries survive crashes and new versions: wasurena run guestbook.wsr --allow serve=8080 --journal book.journal
+type Book = { entries: Map<Int, Text>, next: Int }
+
+fn show(entries: Map<Int, Text>) -> Json {
+  JsonList(
+    entries
+      .entries()
+      .map(|(id, text)| JsonObject(map_of([("id", JsonInt(id)), ("text", JsonText(text))]))),
+  )
+}
+
+// Everything the service decides, without touching the world.
+fn handle(book: Book, r: Request) -> (Book, Reply) {
+  match (r.method, r.path.split("/")) {
+    ("GET", ["", "entries"]) => (book, serve.json(200, show(book.entries)))
+    ("POST", ["", "entries"]) => {
+      if r.body.trim() == "" {
+        return (book, serve.text(400, "write something"))
+      }
+      let entries = book.entries.insert(book.next, r.body.trim())
+      (Book { entries, next: book.next + 1 }, serve.text(201, "{book.next}"))
+    }
+    ("DELETE", ["", "entries", id]) => match id.to_int() {
+      Some(n) if book.entries.has(n) => (Book { ..book, entries: book.entries.remove(n) }, serve.text(200, "removed"))
+      _ => (book, serve.text(404, "no such entry"))
+    }
+    _ => (book, serve.text(404, "nothing here"))
+  }
+}
+
+fn main() uses serve {
+  let _ = serve.run(Book { entries: map_of([]), next: 1 }, handle)
+}
+
+test "keeps what is posted" with World {
+  ..empty_world(),
+  requests: [
+    serve.request("POST", "/entries", "hello"),
+    serve.request("POST", "/entries", " "),
+    serve.request("DELETE", "/entries/9", ""),
+    serve.request("GET", "/entries", ""),
+  ],
+} {
+  main()
+  assert sim.replies().map(|r| r.status) == [201, 400, 404, 200]
+  assert sim.replies()[3].body == "[\{\"id\":1,\"text\":\"hello\"\}]"
+}

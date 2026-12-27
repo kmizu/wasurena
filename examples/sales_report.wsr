@@ -1,0 +1,66 @@
+// Reads a CSV file, totals it by region, and writes a report.
+type Sale = { region: Text, amount: Int }
+
+fn parse_line(line: Text) -> Result<Sale, Text> {
+  match line.split(",") {
+    [region, amount] => Ok(
+      Sale { region: region.trim(), amount: amount.trim().to_int().ok_or("not a number: {amount}")? },
+    )
+    _ => Err("expected `region,amount` but got: {line}")
+  }
+}
+
+fn parse(text: Text) -> Result<List<Sale>, Text> {
+  var sales: List<Sale> = []
+  for (i, line) in text.lines().enumerate() {
+    if line.trim() == "" { continue }
+    sales = sales.push(parse_line(line).map_err(|e| "line {i + 1}: {e}")?)
+  }
+  Ok(sales)
+}
+
+fn totals(sales: List<Sale>) -> Map<Text, Int> {
+  var sums: Map<Text, Int> = map_of([])
+  for s in sales {
+    sums = sums.insert(s.region, sums.get(s.region).unwrap_or(0) + s.amount)
+  }
+  sums
+}
+
+fn render(sums: Map<Text, Int>) -> Text {
+  let ranked = sums.entries().sort_by(|e| {
+    let (_, amount) = e
+    -amount
+  })
+  ranked.map(|e| {
+    let (region, amount) = e
+    "{region}: {amount}"
+  }).join("\n")
+}
+
+fn report(input: Text, output: Text) -> Result<Int, Text> uses fs.read, fs.write {
+  let sales = parse(fs.read(input)?)?
+  fs.write(output, "{render(totals(sales))}\n")?
+  Ok(sales.len())
+}
+
+test "writes totals, largest first" with World { ..empty_world(), files: map_of([("in.csv", "east,3\nwest,10\neast,4\n")]) } {
+  assert report(input: "in.csv", output: "out.txt") == Ok(3)
+  assert fs.read("out.txt") == Ok("west: 10\neast: 7\n")
+}
+
+test "names the bad line" with World { ..empty_world(), files: map_of([("in.csv", "east,3\nwest,x\n")]) } {
+  assert report(input: "in.csv", output: "out.txt") == Err("line 2: not a number: x")
+  assert !fs.exists("out.txt")
+}
+
+fn main() -> Result<Unit, Text> uses console, env, fs {
+  match env.args() {
+    [input, output] => {
+      let n = report(input, output)?
+      console.print("{n} sales written to {output}")
+      Ok(())
+    }
+    _ => Err("usage: sales_report INPUT OUTPUT")
+  }
+}

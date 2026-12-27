@@ -1,0 +1,53 @@
+fn is_letter(code: Int) -> Bool {
+  (code >= 65 && code <= 90) || (code >= 97 && code <= 122)
+}
+
+fn bump(counts: Map<Text, Int>, w: Text) -> Map<Text, Int> {
+  let n = counts.get(w).unwrap_or(0)
+  counts.insert(w, n + 1)
+}
+
+fn main() -> Result<Unit, Text> uses fs.read, console {
+  let text = fs.read("input.txt")?
+  let all = text.lines()
+  let k = all.first().ok_or("no input")?.trim().to_int().ok_or("bad k")?
+  let rest = all.slice(1, all.len())
+  var counts: Map<Text, Int> = map_of([])
+  for line in rest {
+    var cur = ""
+    for ch in line.chars() {
+      let lo = ch.lower()
+      if is_letter(lo.code().unwrap_or(0)) {
+        cur = "{cur}{lo}"
+      } else {
+        if cur.len() > 0 {
+          counts = bump(counts, cur)
+        }
+        cur = ""
+      }
+    }
+    if cur.len() > 0 {
+      counts = bump(counts, cur)
+    }
+  }
+  if counts.len() == 0 {
+    console.print("none")
+    return Ok(())
+  }
+  var n = 0
+  while n < k && counts.len() > 0 {
+    var best = ""
+    var bestc = -1
+    for w in counts.keys() {
+      let c = counts.get(w).unwrap_or(0)
+      if c > bestc {
+        best = w
+        bestc = c
+      }
+    }
+    console.print("{best} {bestc}")
+    counts = counts.remove(best)
+    n += 1
+  }
+  Ok(())
+}

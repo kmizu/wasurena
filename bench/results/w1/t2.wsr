@@ -1,0 +1,55 @@
+fn parse_time(t: Text) -> Int {
+  let h = t.slice(0, 2).to_int().unwrap_or(0)
+  let m = t.slice(3, 5).to_int().unwrap_or(0)
+  h * 60 + m
+}
+
+fn pad(n: Int) -> Text {
+  if n < 10 { "0{n}" } else { "{n}" }
+}
+
+fn fmt(m: Int) -> Text {
+  "{pad(m / 60)}:{pad(m % 60)}"
+}
+
+fn main() -> Result<Unit, Text> uses fs.read, console {
+  let text = fs.read("input.txt")?
+  var cov: List<Bool> = []
+  for i in 0..1441 {
+    cov = cov.push(false)
+  }
+  for line in text.lines() {
+    let t = line.trim()
+    if t.len() > 0 {
+      let p = t.split("-")
+      let s = parse_time(p[0])
+      let e = parse_time(p[1])
+      var m = s
+      while m < e {
+        cov[m] = true
+        m += 1
+      }
+    }
+  }
+  var i = 0
+  while i < 1440 {
+    if cov[i] {
+      var j = i
+      while cov[j] {
+        j += 1
+      }
+      console.print("{fmt(i)}-{fmt(j)}")
+      i = j
+    } else {
+      i += 1
+    }
+  }
+  var free = 0
+  for m in 540..1080 {
+    if cov[m] == false {
+      free += 1
+    }
+  }
+  console.print("free {free}")
+  Ok(())
+}

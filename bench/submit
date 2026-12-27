@@ -1,0 +1,28 @@
+#!/usr/bin/env python3
+"""usage: submit WORKER TASK FILE   (at most 5 submissions per task)"""
+import sys,os,json,subprocess,tempfile,time
+sys.path.insert(0,'/tmp/bench-private');sys.dont_write_bytecode=True
+import ref
+w,t,f=sys.argv[1:];src=open(f).read();lang='wsr' if f.endswith('.wsr') else 'py'
+log='/tmp/bench-private/log.jsonl'
+n=sum(1 for l in (open(log) if os.path.exists(log) else []) if (lambda j:j['w']==w and j['t']==t)(json.loads(l)))
+if n>=5:sys.exit("no submissions left for this task; go on to the next")
+kind='pass';msg='ACCEPTED: all hidden tests passed'
+if lang=='wsr':
+    c=subprocess.run(['/tmp/bench/wasurena','check',f],capture_output=True,text=True)
+    if c.returncode:kind='compile';msg='COMPILE ERROR\n'+(c.stdout+c.stderr)[:3000]
+else:
+    try:compile(src,f,'exec')
+    except SyntaxError as e:kind='compile';msg='SYNTAX ERROR\n'+str(e)
+if kind=='pass':
+    for i,s in enumerate(ref.gen(t),1):
+        d=tempfile.mkdtemp();open(d+'/input.txt','w').write(s)
+        open(d+'/sol.'+lang,'w').write(src)
+        cmd=['/tmp/bench/wasurena','run','sol.wsr','--allow','fs=.'] if lang=='wsr' else ['python3','sol.py']
+        try:p=subprocess.run(cmd,cwd=d,capture_output=True,text=True,timeout=10);o,e,rc=p.stdout,p.stderr,p.returncode
+        except subprocess.TimeoutExpired:o,e,rc='','timeout after 10 s',1
+        x=getattr(ref,t)(s)
+        if rc or o.rstrip("\n")!=x.rstrip("\n"):
+            kind='runtime' if rc else 'wrong';msg=f"FAILED on test {i}\n--- input.txt\n{s}\n--- expected\n{x}\n--- your output\n{o[:1500]}\n--- stderr (exit {rc})\n{e[:1500]}";break
+open(log,'a').write(json.dumps(dict(w=w,t=t,n=n+1,kind=kind,time=time.time(),src=src,msg=msg))+"\n")
+print(f"submission {n+1} of 5: "+msg)

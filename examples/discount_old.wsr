@@ -1,0 +1,15 @@
+// Compare with discount_new.wsr: `wasurena diff examples/discount_old.wsr examples/discount_new.wsr`
+fn price(total: Int, member: Bool) -> Int
+  requires total >= 0
+{
+  if member && total >= 1000 { return total - total / 10 }
+  total
+}
+
+fn shipping(total: Int) -> Int {
+  if total >= 3000 { 0 } else { 500 }
+}
+
+fn main() uses console {
+  console.print("{price(1200, true) + shipping(1200)}")
+}

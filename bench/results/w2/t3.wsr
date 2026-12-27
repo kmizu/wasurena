@@ -1,0 +1,134 @@
+type P = { value: Int, pos: Int, dz: Bool }
+
+fn is_digit_code(n: Int) -> Bool {
+  n >= 48 && n <= 57
+}
+
+fn is_num(t: Text) -> Bool {
+  is_digit_code(t.code().unwrap_or(0))
+}
+
+fn tokenize(s: Text) -> Result<List<Text>, Text> {
+  var toks: List<Text> = []
+  var num = ""
+  for c in s.chars() {
+    if is_num(c) {
+      num = "{num}{c}"
+    } else {
+      if num.len() > 0 {
+        toks = toks.push(num)
+        num = ""
+      }
+      if c == "+" || c == "-" || c == "*" || c == "/" || c == "(" || c == ")" {
+        toks = toks.push(c)
+      } else {
+        if c != " " {
+          return Err("bad character")
+        }
+      }
+    }
+  }
+  if num.len() > 0 {
+    toks = toks.push(num)
+  }
+  Ok(toks)
+}
+
+fn primary(ts: List<Text>, pos: Int) -> Result<P, Text> {
+  let t = ts.get(pos).unwrap_or("")
+  if t == "(" {
+    let inner = expr(ts, pos + 1)?
+    if ts.get(inner.pos).unwrap_or("") == ")" {
+      Ok(P { value: inner.value, pos: inner.pos + 1, dz: inner.dz })
+    } else {
+      Err("syntax")
+    }
+  } else {
+    if is_num(t) {
+      Ok(P { value: t.to_int().unwrap_or(0), pos: pos + 1, dz: false })
+    } else {
+      Err("syntax")
+    }
+  }
+}
+
+fn unary(ts: List<Text>, pos: Int) -> Result<P, Text> {
+  if ts.get(pos).unwrap_or("") == "-" {
+    let r = unary(ts, pos + 1)?
+    Ok(P { value: 0 - r.value, pos: r.pos, dz: r.dz })
+  } else {
+    primary(ts, pos)
+  }
+}
+
+fn term(ts: List<Text>, pos: Int) -> Result<P, Text> {
+  var acc = unary(ts, pos)?
+  while ts.get(acc.pos).unwrap_or("") == "*" || ts.get(acc.pos).unwrap_or("") == "/" {
+    let op = ts.get(acc.pos).unwrap_or("")
+    let r = unary(ts, acc.pos + 1)?
+    var v = 0
+    var dz = acc.dz || r.dz
+    if op == "*" {
+      v = acc.value * r.value
+    } else {
+      if r.value == 0 {
+        dz = true
+      } else {
+        v = acc.value / r.value
+      }
+    }
+    acc = P { value: v, pos: r.pos, dz: dz }
+  }
+  Ok(acc)
+}
+
+fn expr(ts: List<Text>, pos: Int) -> Result<P, Text> {
+  var acc = term(ts, pos)?
+  while ts.get(acc.pos).unwrap_or("") == "+" || ts.get(acc.pos).unwrap_or("") == "-" {
+    let op = ts.get(acc.pos).unwrap_or("")
+    let r = term(ts, acc.pos + 1)?
+    var v = acc.value + r.value
+    if op == "-" {
+      v = acc.value - r.value
+    }
+    acc = P { value: v, pos: r.pos, dz: acc.dz || r.dz }
+  }
+  Ok(acc)
+}
+
+fn eval_inner(s: Text) -> Result<P, Text> {
+  let ts = tokenize(s)?
+  let r = expr(ts, 0)?
+  if r.pos == ts.len() {
+    Ok(r)
+  } else {
+    Err("syntax")
+  }
+}
+
+fn render(s: Text) -> Text {
+  let ok = eval_inner(s).is_ok()
+  let p = eval_inner(s).unwrap_or(P { value: 0, pos: 0, dz: false })
+  if ok == false {
+    return "syntax error"
+  }
+  if p.dz {
+    return "division by zero"
+  }
+  "{p.value}"
+}
+
+fn main() -> Result<Unit, Text> uses fs.read, console {
+  let text = fs.read("input.txt")?
+  let lines = text.lines()
+  var last = lines.len()
+  while last > 0 && lines.get(last - 1).unwrap_or("").trim().len() == 0 {
+    last = last - 1
+  }
+  var i = 0
+  while i < last {
+    console.print(render(lines.get(i).unwrap_or("")))
+    i = i + 1
+  }
+  Ok(())
+}

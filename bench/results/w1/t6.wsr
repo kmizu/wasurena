@@ -1,0 +1,74 @@
+fn main() -> Result<Unit, Text> uses fs.read, console {
+  let text = fs.read("input.txt")?
+  let cs = text.chars()
+  let n = cs.len()
+  var records: List<List<Text>> = []
+  var row: List<Text> = []
+  var field = ""
+  var inq = false
+  var inrec = false
+  var i = 0
+  while i < n {
+    let c = cs[i]
+    if inq {
+      if c == "\"" {
+        if i + 1 < n && cs[i + 1] == "\"" {
+          field = "{field}\""
+          i += 1
+        } else {
+          inq = false
+        }
+      } else if c == "\n" {
+        field = "{field}\\n"
+      } else {
+        field = "{field}{c}"
+      }
+    } else if c == "\"" && field.len() == 0 {
+      inq = true
+      inrec = true
+    } else if c == "," {
+      row = row.push(field)
+      field = ""
+      inrec = true
+    } else if c == "\n" {
+      if inrec {
+        row = row.push(field)
+        records = records.push(row)
+        row = []
+      }
+      field = ""
+      inrec = false
+    } else {
+      field = "{field}{c}"
+      inrec = true
+    }
+    i += 1
+  }
+  if inrec {
+    row = row.push(field)
+    records = records.push(row)
+  }
+  if records.len() > 1 {
+    let header = records[0]
+    var rn = 0
+    for j in 1..records.len() {
+      rn += 1
+      let r = records[j]
+      console.print("record {rn}")
+      for c in 0..header.len() {
+        let name = header[c]
+        if c < r.len() {
+          let v = r[c]
+          console.print("  {name}={v}")
+        } else {
+          console.print("  {name} missing")
+        }
+      }
+      if r.len() > header.len() {
+        let extra = r.len() - header.len()
+        console.print("  extra {extra}")
+      }
+    }
+  }
+  Ok(())
+}

@@ -1,0 +1,72 @@
+fn parse_time(s: Text) -> Int {
+  let parts = s.trim().split(":")
+  let h = parts.get(0).unwrap_or("0").to_int().unwrap_or(0)
+  let m = parts.get(1).unwrap_or("0").to_int().unwrap_or(0)
+  h * 60 + m
+}
+
+fn two(n: Int) -> Text {
+  var s = "{n}"
+  if n < 10 {
+    s = "0{n}"
+  }
+  s
+}
+
+fn fmt(m: Int) -> Text {
+  let h = m / 60
+  let mi = m - h * 60
+  "{two(h)}:{two(mi)}"
+}
+
+fn main() -> Result<Unit, Text> uses fs.read, console {
+  let text = fs.read("input.txt")?
+  var items: List<Int> = []
+  for line in text.lines() {
+    let t = line.trim()
+    if t.len() > 0 {
+      let parts = t.split("-")
+      let a = parse_time(parts.get(0).unwrap_or("00:00"))
+      let b = parse_time(parts.get(1).unwrap_or("00:00"))
+      items = items.push(a * 2000 + b)
+    }
+  }
+  let order = items.sort()
+  var have = false
+  var cs = 0
+  var ce = 0
+  var merged: List<Int> = []
+  for v in order {
+    let s = v / 2000
+    let e = v - s * 2000
+    if have && s <= ce {
+      if e > ce {
+        ce = e
+      }
+    } else {
+      if have {
+        merged = merged.push(cs * 2000 + ce)
+      }
+      have = true
+      cs = s
+      ce = e
+    }
+  }
+  if have {
+    merged = merged.push(cs * 2000 + ce)
+  }
+  var covered = 0
+  for v in merged {
+    let s = v / 2000
+    let e = v - s * 2000
+    console.print("{fmt(s)}-{fmt(e)}")
+    let lo = max(s, 540)
+    let hi = min(e, 1080)
+    if hi > lo {
+      covered = covered + hi - lo
+    }
+  }
+  let free = 540 - covered
+  console.print("free {free}")
+  Ok(())
+}

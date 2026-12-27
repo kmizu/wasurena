@@ -1,0 +1,63 @@
+fn main() -> Result<Unit, Text> uses fs.read, console {
+  let text = fs.read("input.txt")?
+  let none: List<Text> = []
+  var info: Map<Text, List<Text>> = map_of([])
+  for line in text.lines() {
+    let t = line.trim()
+    if t.len() > 0 {
+      let parts = t.split(":")
+      let name = parts.get(0).unwrap_or("").trim()
+      let depsText = parts.get(1).unwrap_or("").trim()
+      let ds = depsText.split(" ").filter(|d| d.len() > 0)
+      info = info.insert(name, ds)
+    }
+  }
+  let names = info.keys()
+  for k in names {
+    let ds = info.get(k).unwrap_or(none)
+    for d in ds {
+      if info.has(d) == false {
+        info = info.insert(d, none)
+      }
+    }
+  }
+  let all = info.keys()
+  var done: Map<Text, Bool> = map_of([])
+  var out: List<Text> = []
+  var progress = true
+  while progress {
+    progress = false
+    for n in all {
+      if done.has(n) == false {
+        let ds = info.get(n).unwrap_or(none)
+        var ready = true
+        for d in ds {
+          if done.has(d) == false {
+            ready = false
+          }
+        }
+        if ready {
+          done = done.insert(n, true)
+          out = out.push(n)
+          progress = true
+          break
+        }
+      }
+    }
+  }
+  if out.len() == all.len() {
+    for n in out {
+      console.print(n)
+    }
+  } else {
+    var rest: List<Text> = []
+    for n in all {
+      if done.has(n) == false {
+        rest = rest.push(n)
+      }
+    }
+    let line = rest.join(" ")
+    console.print("cycle: {line}")
+  }
+  Ok(())
+}

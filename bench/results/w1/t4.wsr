@@ -1,0 +1,68 @@
+fn ready(deps: List<Text>, done: Map<Text, Bool>) -> Bool {
+  var ok = true
+  for d in deps {
+    if done.has(d) == false {
+      ok = false
+    }
+  }
+  ok
+}
+
+fn main() -> Result<Unit, Text> uses fs.read, console {
+  let text = fs.read("input.txt")?
+  var dmap: Map<Text, List<Text>> = map_of([])
+  var all: Map<Text, Bool> = map_of([])
+  for line in text.lines() {
+    let t = line.trim()
+    if t.len() > 0 {
+      let p = t.split(":")
+      let name = p[0].trim()
+      let rest = p[1].trim()
+      var dl: List<Text> = []
+      if rest.len() > 0 {
+        dl = rest.split(" ")
+      }
+      dmap = dmap.insert(name, dl)
+      all = all.insert(name, true)
+      for d in dl {
+        all = all.insert(d, true)
+      }
+    }
+  }
+  let keys = all.keys()
+  var done: Map<Text, Bool> = map_of([])
+  var order: List<Text> = []
+  var stop = false
+  while stop == false {
+    var pick = ""
+    for n in keys {
+      if pick == "" && done.has(n) == false && ready(dmap.get(n).unwrap_or([]), done) {
+        pick = n
+      }
+    }
+    if pick == "" {
+      stop = true
+    } else {
+      order = order.push(pick)
+      done = done.insert(pick, true)
+    }
+  }
+  if done.len() == keys.len() {
+    for n in order {
+      console.print(n)
+    }
+  } else {
+    var out = ""
+    for n in keys {
+      if done.has(n) == false {
+        if out.len() == 0 {
+          out = n
+        } else {
+          out = "{out} {n}"
+        }
+      }
+    }
+    console.print("cycle: {out}")
+  }
+  Ok(())
+}

@@ -1,0 +1,16 @@
+// A "harmless" cleanup of discount_old.wsr that changes one case.
+fn price(total: Int, member: Bool) -> Int
+  requires total >= 0
+{
+  let rate = if member && total > 1000 { 10 } else { 0 }
+  total - total * rate / 100
+}
+
+fn shipping(total: Int) -> Int {
+  if total < 3000 { return 500 }
+  0
+}
+
+fn main() uses console {
+  console.print("{price(1200, true) + shipping(1200)}")
+}

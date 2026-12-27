@@ -1,0 +1,2 @@
+#![allow(clippy::type_complexity, clippy::too_many_arguments)]
+pub mod api; pub mod ast; pub mod builtins; pub mod check; pub mod compile; pub mod diag; pub mod exhaust; pub mod fmt; pub mod fuzz; pub mod host; pub mod json; pub mod lexer; #[cfg(feature = "cli")] pub mod lsp; pub mod parser; pub mod pmap; pub mod prove; #[cfg(feature = "cli")] pub mod real; #[cfg(feature = "cli")] pub mod serve; pub mod state; pub mod types; pub mod value; pub mod vm; pub mod wasm;
