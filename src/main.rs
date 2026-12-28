@@ -1,6 +1,6 @@
 use std::{cell::RefCell, fs, io::{Read, Seek, Write}, path::{Path, PathBuf}, process::exit};
 use wasurena::{api::{self, obj, s, Report}, host::*, json::{self, Json}, state::Codec, real::*, types::*, value::*, vm::*};
-const USAGE: &str = "Wasurena 0.3.0, a language for authors who forget
+const USAGE: &str = "Wasurena 0.3.1, a language for authors who forget
 
   wasurena check FILE              types, effects, and which conditions are proved
   wasurena run FILE [-- ARGS]      run `main`
@@ -8,6 +8,7 @@ const USAGE: &str = "Wasurena 0.3.0, a language for authors who forget
                                    or serve=PORT (this computer only) or serve=ADDRESS:PORT
       --journal J                  write every effect to J; if J exists, continue that run
       --in-doubt retry|done        settle the one effect that a crash left in doubt
+      --in-doubt answer=TEXT       the same for net.post: it did happen, and TEXT is the body it returned
       --reload                     begin again from the kept state, as after a change of the program
       --journal-limit BYTES        shorten a service's journal when it grew by this much (16777216)
   wasurena state J [STATE.json]    print the state of a service, or set it for the next run
@@ -33,7 +34,7 @@ struct Args { pos: Vec<String>, json: bool, allow: Permits, journal: Option<Path
 fn args() -> Args {
     let mut a = Args { pos: vec![], json: false, allow: Permits::default(), journal: None, doubt: InDoubt::Ask, runs: 200, seed: 1, check: false, reload: false, limit: 16 << 20, rest: vec![] }; let mut it = std::env::args().skip(1);
     while let Some(x) = it.next() { let mut val = || it.next().unwrap_or_else(|| die(format!("{} needs a value", x))); match x.as_str() {
-        "--" => { a.rest = it.by_ref().collect(); break } "--json" => a.json = true, "--allow" => { let v = val(); for p in v.split(',') { a.allow.add(p).unwrap_or_else(|e| die(e)) } } "--journal" => a.journal = Some(val().into()), "--in-doubt" => a.doubt = match val().as_str() { "retry" => InDoubt::Retry, "done" => InDoubt::Done, _ => die("--in-doubt is `retry` or `done`") },
+        "--" => { a.rest = it.by_ref().collect(); break } "--json" => a.json = true, "--allow" => { let v = val(); for p in v.split(',') { a.allow.add(p).unwrap_or_else(|e| die(e)) } } "--journal" => a.journal = Some(val().into()), "--in-doubt" => a.doubt = match val().as_str() { "retry" => InDoubt::Retry, "done" => InDoubt::Done, x => match x.strip_prefix("answer=") { Some(t) => InDoubt::Answer(t.into()), None => die("--in-doubt is `retry`, `done` or `answer=TEXT`") } },
         "--runs" => a.runs = val().parse().unwrap_or_else(|_| die("--runs needs a number")), "--seed" => a.seed = val().parse().unwrap_or_else(|_| die("--seed needs a number")), "--check" => a.check = true, "--reload" => a.reload = true, "--journal-limit" => a.limit = val().parse().unwrap_or_else(|_| die("--journal-limit needs a number of bytes")), "-h" | "--help" => { print!("{}", USAGE); exit(0) } "--version" => { println!("wasurena {}", env!("CARGO_PKG_VERSION")); exit(0) }
         x if x.starts_with('-') => die(format!("unknown option {}", x)), _ => a.pos.push(x) } } a
 }
@@ -82,14 +83,15 @@ fn run(a: Args, f: &str) -> i32 {
         let Some(k) = &codec else { die("the journal belongs to a service, but this version does not call serve.run") };
         let state = if !j.served() { j.state.clone() } else {
             eprintln!("wasurena: the program changed; the version that wrote the journal is rebuilding its state from {} step(s)", show(&j)); let old = std::mem::take(&mut j); let mut sink = |l: &str, sync: bool| file.append(l, sync);
-            Some(last_state(&old, Some(&mut real), Some(Box::new(&mut sink)), a.doubt).unwrap_or_else(|e| die(format!("the old version could not finish, so its state cannot be handed over. The journal is unchanged up to that point.\n{}", e))).0) };
+            Some(last_state(&old, Some(&mut real), Some(Box::new(&mut sink)), a.doubt.clone()).unwrap_or_else(|e| die(format!("the old version could not finish, so its state cannot be handed over. The journal is unchanged up to that point.\n{}", e))).0) };
         if let Some(s) = &state { if let Err(e) = k.decode(s, None) { die(format!("this version cannot take over the saved state: {}\nChange the program, or convert the state: `wasurena state {} > s.json`, edit it, then `wasurena state {} s.json`", e, jp.display(), jp.display())) } }
         file.replace(&Journal::chapter(Some(&files), state.as_ref())).unwrap_or_else(|e| die(e)); j = file.parse(); eprintln!("wasurena: this version goes on with the saved state")
     } else { file.cut(j.valid); eprintln!("wasurena: continuing after {} recorded step(s)", show(&j)) }
     let mut sink = |l: &str, sync: bool| file.append(l, sync); let replace = |t: &str| file.replace(t);
     let mut h = Recorder { past: j.entries, live: Some(&mut real), sink: Some(Box::new(&mut sink)), in_doubt: a.doubt, saved: j.state, replace: codec.as_ref().map(|_| Box::new(replace) as _), limit: a.limit, codec, program: files, ..Default::default() }; let r = Vm::new(&c, &p.sources, &mut h).call(m as u32, vec![]);
     if r.is_ok() && h.pos < h.past.len() { eprintln!("wasurena: the program finished, but the journal has {} more step(s); it was written by a different program", h.past.len() - h.pos); return 1 }
-    h.end(match &r { Ok(_) => "ok", Err(t) => &t.msg }); finish(a.json, r, &p, &c)
+    // An `Err` from `main` is unfinished work, like a stop: after a repair the same command goes on.
+    let end = match &r { Ok(Value::Data(d)) if d.ctor == ERR => "main returned an error".to_string(), Ok(_) => "ok".into(), Err(t) => t.msg.clone() }; h.end(&end); finish(a.json, r, &p, &c)
 }
 /// Runs the version of the program that the journal holds, up to its next new request, and returns the state then, and whether a request was cut off on the way.
 fn last_state(j: &Journal, live: Option<&mut dyn Host>, sink: Option<Sink>, in_doubt: InDoubt) -> Result<(Json, bool), String> {

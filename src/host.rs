@@ -124,8 +124,8 @@ impl Journal {
 /// Where journal lines go. The flag asks for the line to be on disk before the call returns.
 pub type Sink<'a> = Box<dyn FnMut(&str, bool) -> Result<(), String> + 'a>;
 /// What to do with an effect that a crash cut off, when repeating it could do harm.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum InDoubt { #[default] Ask, /** it did not happen: do it again */ Retry, /** it did happen: go on */ Done }
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum InDoubt { #[default] Ask, /** it did not happen: do it again */ Retry, /** it did happen: go on */ Done, /** it did happen, and this is the body of the answer that got lost */ Answer(String) }
 /// Answers from the journal first, then (if there is a live host) from the world, writing down each request before it is made.
 #[derive(Default)]
 pub struct Recorder<'a> { pub past: Vec<Entry>, pub pos: usize, pub live: Option<&'a mut dyn Host>, pub sink: Option<Sink<'a>>, pub in_doubt: InDoubt,
@@ -169,10 +169,11 @@ impl Host for Recorder<'_> {
             self.pos += 1; if !self.began && self.codec.is_some() { self.before += &(Json::Obj(vec![("do".into(), Json::Str(p.op.clone())), ("with".into(), p.args.clone())]).to_string() + "\n"); if let Some(r) = &p.result { self.before += &(Json::Obj(vec![("got".into(), encode(r))]).to_string() + "\n") } }
             if let Some(m) = &p.refused { return Err((Kind::Denied, m.clone())) } if let Some(r) = &p.result { return Ok(r.clone()) }
             if self.live.is_none() { return Err((Kind::Killed, format!("the recorded run was cut off during {}{}", e.name(), cut(&args)))) }
-            if e.unsafe_to_repeat() { match self.in_doubt {
-                InDoubt::Ask => return Err((Kind::InDoubt, format!("the last run was cut off during {}{}, so it may or may not have happened. Check, then run again with `--in-doubt done` if it happened or `--in-doubt retry` if it did not", e.name(), cut(&args)))),
+            if e.unsafe_to_repeat() { let net = e == Effect::Post; match std::mem::take(&mut self.in_doubt) {
+                InDoubt::Ask => return Err((Kind::InDoubt, format!("the last run was cut off during {}{}, so it may or may not have happened. Check, then run again with `--in-doubt {} if it happened or `--in-doubt retry` if it did not", e.name(), cut(&args), if net { "answer=TEXT` (TEXT is the body that the lost response had)" } else { "done`" }))),
                 InDoubt::Done if matches!(e, Effect::Append | Effect::Remove) => { let r = Value::result(Ok(Value::Unit)); self.write(Json::Obj(vec![("got".into(), encode(&r))]), true)?; return Ok(r) }
-                InDoubt::Done => return Err((Kind::InDoubt, format!("the answer to {} was lost, so the program cannot go on as if it had arrived", e.name()))), InDoubt::Retry => {} } }
+                InDoubt::Answer(t) if net => { let r = Value::result(Ok(Value::data(RESPONSE, vec![Value::Int(200), Value::text(t)]))); self.write(Json::Obj(vec![("got".into(), encode(&r))]), true)?; return Ok(r) }
+                InDoubt::Done | InDoubt::Answer(_) => return Err((Kind::InDoubt, format!("{} needs `--in-doubt {}`, because the program goes on with what it got", e.name(), if net { "answer=TEXT" } else { "done" }))), InDoubt::Retry => {} } }
             told = true;
         }
         if self.live.is_none() { return Err((Kind::Diverged, format!("the journal ends here, but the program now asks for {}{}", e.name(), cut(&args)))) }

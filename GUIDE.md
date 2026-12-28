@@ -125,6 +125,6 @@ All methods are called with parentheses: `xs.len()`. None changes its receiver; 
 1. `wasurena outline FILE` shows all interfaces. `wasurena context FILE FUNCTION` shows what you need to edit one function.
 2. After an edit: `wasurena fix FILE`, then `wasurena check FILE`, then `wasurena test FILE`.
 3. Before you hand over a change: `wasurena diff OLD NEW` shows inputs whose result changed, and permissions that were added.
-4. For work that must not be done twice, run with `--journal J`. If it stops, fix the program and run the same command again. `wasurena replay FILE J` repeats the recorded run without touching anything.
+4. For work that must not be done twice, run with `--journal J`. If it stops, fix the program and run the same command again: finished effects are not repeated, their recorded results are used, so the steps up to there must stay the same. If the run was killed during an effect, the next run asks: find out whether it happened, then add `--in-doubt retry`, `--in-doubt done`, or for `net.post` `--in-doubt answer=TEXT` with the body that got lost. `wasurena replay FILE J` repeats the recorded run without touching anything.
 
 Every command takes `--json`.

@@ -38,3 +38,14 @@ fn http_is_limited_to_the_named_host() {
 fn json_output_is_json() { let d = dir("json"); fs::write(d.join("p.wsr"), "fn f(a: Int) -> Int { 1 / a }\n").unwrap(); for a in [vec!["check", "p.wsr"], vec!["test", "p.wsr"], vec!["outline", "p.wsr"], vec!["context", "p.wsr", "f"], vec!["diff", "p.wsr", "p.wsr"]] { let (_, t) = out(wsr(&d).args(&a).arg("--json")); assert!(wasurena::json::parse(&t).is_ok(), "{:?}: {}", a, t) } }
 #[test]
 fn long_chains_are_freed_safely() { let d = dir("deep"); fs::write(d.join("p.wsr"), "type L = E | C(tail: L)\nfn main() uses console {\n  var l = E\n  for _ in 0..3000000 {\n    l = C(l)\n  }\n  l = E\n  console.print(\"done\")\n}\n").unwrap(); let (c, t) = out(wsr(&d).args(["run", "p.wsr"])); assert!(c == 0 && t.contains("done"), "{}", t) }
+/// An `Err` from `main` is not the end of the work, and a lost answer can be given by hand.
+#[test]
+fn a_run_goes_on_after_main_returned_an_error_and_after_a_lost_answer() {
+    let d = std::env::temp_dir().join(format!("wsr-err-{}", std::process::id())); let _ = fs::remove_dir_all(&d); fs::create_dir_all(&d).unwrap(); let f = d.join("a.wsr"); let run = |src: &str, more: &[&str]| { fs::write(&f, src).unwrap(); let o = wsr(&d).args(["run", "a.wsr", "--allow", "fs=.,net=127.0.0.1", "--journal", "j"]).args(more).output().unwrap(); (o.status.code().unwrap(), String::from_utf8_lossy(&o.stdout).to_string() + &String::from_utf8_lossy(&o.stderr)) };
+    let src = "fn main() -> Result<Unit, Text> uses fs.write {\n  for x in [\"1\", \"two\", \"3\"] {\n    let n = x.to_int().ok_or(\"bad {x}\")?\n    fs.append(\"log\", \"{n}\\n\")?\n  }\n  Ok(())\n}\n";
+    for _ in 0..2 { let (c, o) = run(src, &[]); assert!(c == 1 && o.contains("bad two"), "{}", o); }
+    let fixed = src.replace(".ok_or(\"bad {x}\")?", ".unwrap_or(2)"); assert_eq!(run(&fixed, &[]).0, 0); assert_eq!(fs::read_to_string(d.join("log")).unwrap(), "1\n2\n3\n"); assert!(run(&fixed, &[]).1.contains("already finished"));
+    fs::remove_file(d.join("j")).unwrap(); let post = "fn main() -> Result<Unit, Text> uses net, fs.write {\n  let r = net.post(\"http://127.0.0.1:9/pay\", body: \"x\")?\n  fs.write(\"got\", r.body)\n}\n"; run(post, &[]);
+    let j = fs::read_to_string(d.join("j")).unwrap(); let cut = j.find("{\"got\"").unwrap(); fs::write(d.join("j"), &j[..cut]).unwrap();
+    let (c, o) = run(post, &[]); assert!(c == 1 && o.contains("--in-doubt answer=TEXT"), "{}", o); assert!(run(post, &["--in-doubt", "done"]).1.contains("answer=TEXT")); assert_eq!(run(post, &["--in-doubt", "answer=R1"]).0, 0); assert_eq!(fs::read_to_string(d.join("got")).unwrap(), "R1");
+}

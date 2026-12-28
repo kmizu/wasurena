@@ -1,8 +1,10 @@
 [package]
 name = "wasurena"
-version = "0.3.0"
+version = "0.3.1"
 edition = "2021"
 description = "A programming language for authors who forget: every run can be replayed, resumed and compared"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/kmizu/wasurena"
 
 [lib]
 crate-type = ["rlib", "cdylib"]
